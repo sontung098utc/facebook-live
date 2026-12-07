@@ -595,7 +595,7 @@ public struct LiveStudioView: View {
     }
 
     private func triggerNotification(_ type: UINotificationFeedbackGenerator.FeedbackType) {
-        let generator = UINotificationFeedbackGenerator(type: type)
+        let generator = UINotificationFeedbackGenerator()
         generator.notificationOccurred(type)
     }
 }
