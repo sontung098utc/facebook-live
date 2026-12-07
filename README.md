@@ -32,7 +32,7 @@
 
 ### Cách A: Build tự động trên GitHub Actions (Dành cho máy Windows — Không cần máy Mac)
 
-Dự án đã cấu hình sẵn workflow `.github/workflows/ios-build.yml` chạy trên máy chủ macOS (`macos-14`) của GitHub.
+Dự án đã cấu hình sẵn workflow `.github/workflows/ios-build.yml` chạy trên máy chủ macOS (`macos-15`) của GitHub.
 
 1. Đẩy (push) mã nguồn này lên một repository trên **GitHub** (có thể để Private hoặc Public).
 2. Vào tab **Actions** trên GitHub → chọn workflow **iOS Build & Unsigned IPA**.
