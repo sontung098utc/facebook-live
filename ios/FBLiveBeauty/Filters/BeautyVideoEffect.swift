@@ -4,11 +4,12 @@ import Foundation
 import HaishinKit
 import os
 
-/// Real-time GPU beauty and color-grading VideoEffect for HaishinKit RTMPStream.
-/// Uses lazy CoreImage filter graphs and a once-loaded Metal CIKernel with zero per-frame
-/// allocations of CIKernel or CIContext to sustain multi-hour live streams without memory leaks.
+/// Real-time GPU beauty, skin whitening, natural lipstick, and color-grading VideoEffect for HaishinKit RTMPStream.
+/// Uses lazy CoreImage filter graphs, a once-loaded 9-tap Metal CIKernel, and an async throttled Vision lip processor
+/// with zero per-frame CIKernel/CIContext allocations for smooth multi-hour Facebook Live streaming.
 public final class BeautyVideoEffect: VideoEffect {
     private let settingsLock: OSAllocatedUnfairLock<BeautySettings>
+    private let lipTintProcessor = LipTintProcessor()
 
     /// Compiled once from `default.metallib`; nil if the Metal library is unavailable.
     private static let skinSmoothingKernel: CIKernel? = {
@@ -18,6 +19,10 @@ public final class BeautyVideoEffect: VideoEffect {
         }
         return try? CIKernel(functionName: "skinSmoothingKernel", fromMetalLibraryData: data)
     }()
+
+    private static let sdrMinVector = CIVector(x: 0.0, y: 0.0, z: 0.0, w: 0.0)
+    private static let sdrMaxVector = CIVector(x: 1.0, y: 1.0, z: 1.0, w: 1.0)
+    private static let targetNeutral6500 = CIVector(x: 6500.0, y: 0.0)
 
     /// Thread-safe beauty settings snapshot read on the video processing queue and updated from the UI.
     public var settings: BeautySettings {
@@ -55,14 +60,13 @@ public final class BeautyVideoEffect: VideoEffect {
         }
 
         // 2. White balance / yellow dullness removal (Khử ám vàng / xỉn màu)
-        // Lowering inputNeutral temperature relative to 6500K cools the image and clears yellow cast.
         if abs(current.warmth) > 0.001 {
             let sourceTemp = CGFloat(6500.0 + current.warmth * 1200.0)
             output = output.applyingFilter(
                 "CITemperatureAndTint",
                 parameters: [
                     "inputNeutral": CIVector(x: sourceTemp, y: 0.0),
-                    "inputTargetNeutral": CIVector(x: 6500.0, y: 0.0)
+                    "inputTargetNeutral": Self.targetNeutral6500
                 ]
             )
         }
@@ -87,47 +91,136 @@ public final class BeautyVideoEffect: VideoEffect {
             )
         }
 
-        // 5. Edge-preserving skin smoothing (Mịn da tự nhiên)
-        if current.skinSmooth > 0.001 {
-            output = applySkinSmoothing(to: output, extent: originalExtent, strength: current.skinSmooth)
+        // 5. Fast 9-tap Metal skin smoothing + crisp sharpening + skin whitening + shadow lift
+        output = applyBeautyKernel(
+            to: output,
+            extent: originalExtent,
+            smoothStrength: current.skinSmooth,
+            whitenStrength: current.skinWhiten
+        )
+
+        // 6. Natural Vision-tracked lipstick (non-blocking ~12Hz async landmark tracking on raw camera frame)
+        if current.lipTint > 0.001 {
+            lipTintProcessor.submitFrameIfReady(image: image)
+            if let lipMask = lipTintProcessor.currentLipMask(for: originalExtent) {
+                output = applyLipTint(
+                    to: output,
+                    mask: lipMask,
+                    extent: originalExtent,
+                    color: current.lipColor,
+                    strength: current.lipTint
+                )
+            }
         }
 
-        return output
+        // 7. Strict SDR [0.0, 1.0] clamp so iPhone EDR/HDR values don't get crushed by H.264 8-bit encoder.
+        return output.applyingFilter(
+            "CIColorClamp",
+            parameters: [
+                "inputMinComponents": Self.sdrMinVector,
+                "inputMaxComponents": Self.sdrMaxVector
+            ]
+        )
     }
 
-    private func applySkinSmoothing(to image: CIImage, extent: CGRect, strength: Float) -> CIImage {
-        if let kernel = Self.skinSmoothingKernel {
-            let radius: Float = 2.0 + strength * 3.5
-            let roiMargin = CGFloat(ceil(radius + 1.0))
-            let clampedInput = image.clampedToExtent()
+    private func applyBeautyKernel(
+        to image: CIImage,
+        extent: CGRect,
+        smoothStrength: Float,
+        whitenStrength: Float
+    ) -> CIImage {
+        // Gentle shadow lift counters Facebook Live's darker Rec.709 H.264 transcoding.
+        let shadowLift: Float = 0.09
 
-            if let smoothed = kernel.apply(
+        if let kernel = Self.skinSmoothingKernel {
+            let radius: Float = 1.4 + smoothStrength * 2.1
+            let roiMargin = smoothStrength > 0.001 ? CGFloat(ceil(radius + 1.0)) : 0.0
+            let inputImage = smoothStrength > 0.001 ? image.clampedToExtent() : image
+
+            if let processed = kernel.apply(
                 extent: extent,
                 roiCallback: { _, rect in
-                    rect.insetBy(dx: -roiMargin, dy: -roiMargin)
+                    roiMargin > 0.0 ? rect.insetBy(dx: -roiMargin, dy: -roiMargin) : rect
                 },
                 arguments: [
-                    clampedInput,
-                    NSNumber(value: strength),
-                    NSNumber(value: radius)
+                    inputImage,
+                    NSNumber(value: smoothStrength),
+                    NSNumber(value: whitenStrength),
+                    NSNumber(value: radius),
+                    NSNumber(value: shadowLift)
                 ]
             ) {
-                return smoothed
+                return processed
             }
         }
 
         // Graceful CoreImage fallback if the Metal CIKernel library is unavailable.
-        let noiseLevel = 0.02 + Double(strength) * 0.055
-        let sharpness = max(0.15, 0.45 - Double(strength) * 0.20)
-        return image
-            .clampedToExtent()
-            .applyingFilter(
-                "CINoiseReduction",
-                parameters: [
-                    "inputNoiseLevel": NSNumber(value: noiseLevel),
-                    "inputSharpness": NSNumber(value: sharpness)
-                ]
+        var fallback = image.applyingFilter(
+            "CIHighlightShadowAdjust",
+            parameters: [
+                "inputShadowAmount": NSNumber(value: 0.16 + Double(whitenStrength) * 0.20),
+                "inputHighlightAmount": NSNumber(value: 1.0)
+            ]
+        )
+
+        if smoothStrength > 0.001 {
+            let noiseLevel = 0.02 + Double(smoothStrength) * 0.045
+            let sharpness = max(0.25, 0.50 - Double(smoothStrength) * 0.15)
+            fallback = fallback
+                .clampedToExtent()
+                .applyingFilter(
+                    "CINoiseReduction",
+                    parameters: [
+                        "inputNoiseLevel": NSNumber(value: noiseLevel),
+                        "inputSharpness": NSNumber(value: sharpness)
+                    ]
+                )
+                .cropped(to: extent)
+        }
+
+        return fallback
+    }
+
+    private func applyLipTint(
+        to image: CIImage,
+        mask: CIImage,
+        extent: CGRect,
+        color: LipColor,
+        strength: Float
+    ) -> CIImage {
+        let rgb = color.rgb
+        let lipSolid = CIImage(
+            color: CIColor(
+                red: CGFloat(rgb.r),
+                green: CGFloat(rgb.g),
+                blue: CGFloat(rgb.b),
+                alpha: 1.0
             )
-            .cropped(to: extent)
+        ).cropped(to: extent)
+
+        // SoftLight preserves natural lip highlights, gloss, and fine texture while tinting.
+        let tinted = lipSolid.applyingFilter(
+            "CISoftLightBlendMode",
+            parameters: [kCIInputBackgroundImageKey: image]
+        )
+
+        let opacity = CGFloat(min(max(strength, 0.0), 1.0) * 0.85)
+        let scaledMask = mask.applyingFilter(
+            "CIColorMatrix",
+            parameters: [
+                "inputRVector": CIVector(x: opacity, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: opacity, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: opacity, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)
+            ]
+        )
+
+        return tinted.applyingFilter(
+            "CIBlendWithMask",
+            parameters: [
+                kCIInputBackgroundImageKey: image,
+                kCIInputMaskImageKey: scaledMask
+            ]
+        )
     }
 }

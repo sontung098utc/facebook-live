@@ -53,13 +53,13 @@ public enum StreamResolution: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    /// Bitrate video mục tiêu (bps).
+    /// Bitrate video mục tiêu (bps) tối ưu độ nét cho Facebook Live.
     public var bitrate: Int {
         switch self {
         case .hd720:
-            return 2_500_000
+            return 3_500_000
         case .fhd1080:
-            return 4_500_000
+            return 5_500_000
         }
     }
 }

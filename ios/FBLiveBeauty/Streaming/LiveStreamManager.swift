@@ -99,12 +99,18 @@ public final class LiveStreamManager: ObservableObject {
 
         configureAudioSession()
 
+        // Tắt Wide Color P3 để ép chuẩn sRGB/Rec.709 đồng nhất với Facebook Live.
+        rtmpStream.configuration { session in
+            session.automaticallyConfiguresCaptureDeviceForWideColor = false
+        }
+
         rtmpStream.frameRate = 30
         rtmpStream.sessionPreset = .hd1280x720
         rtmpStream.videoOrientation = .portrait
 
         applyCodecSettings(for: .hd720)
 
+        // Đăng ký BeautyVideoEffect trên luồng RTMPStream để cả preview và encoder H.264 đều nhận frame đã làm đẹp.
         _ = rtmpStream.registerVideoEffect(beautyEffect)
 
         if let audioDevice = AVCaptureDevice.default(for: .audio) {
@@ -146,11 +152,17 @@ public final class LiveStreamManager: ObservableObject {
         reconnectAttempt = 0
         activeProfile = profile
 
-        rtmpStream.frameRate = 30
+        rtmpStream.configuration { session in
+            session.automaticallyConfiguresCaptureDeviceForWideColor = false
+        }
         rtmpStream.sessionPreset = (profile.resolution == .fhd1080) ? .hd1920x1080 : .hd1280x720
+        rtmpStream.frameRate = 30
         rtmpStream.videoOrientation = .portrait
         applyCodecSettings(for: profile.resolution)
         applyMirrorSetting()
+        if let device = currentCameraDevice {
+            Self.configureCaptureDeviceColorAndExposure(for: device)
+        }
 
         liveDurationSeconds = 0
         currentBitrateKbps = 0
@@ -269,10 +281,11 @@ public final class LiveStreamManager: ObservableObject {
         var videoSettings = rtmpStream.videoSettings
         videoSettings.videoSize = CGSize(width: resolution.width, height: resolution.height)
         videoSettings.bitRate = resolution.bitrate
-        videoSettings.profileLevel = kVTProfileLevel_H264_Main_AutoLevel as String
+        videoSettings.profileLevel = kVTProfileLevel_H264_High_AutoLevel as String
         videoSettings.scalingMode = .trim
         videoSettings.bitRateMode = .average
         videoSettings.maxKeyFrameIntervalDuration = 2
+        videoSettings.allowFrameReordering = false
         rtmpStream.videoSettings = videoSettings
 
         var audioSettings = rtmpStream.audioSettings
@@ -289,10 +302,6 @@ public final class LiveStreamManager: ObservableObject {
 
         currentCameraDevice = device
 
-        if let device {
-            configureDefaultAutoFocusAndExposure(for: device)
-        }
-
         let mirrored = isMirrored
         rtmpStream.attachCamera(device) { videoUnit, error in
             if let error {
@@ -302,16 +311,24 @@ public final class LiveStreamManager: ObservableObject {
                 return
             }
             videoUnit?.isVideoMirrored = mirrored
+            if let attachedDevice = device {
+                Self.configureCaptureDeviceColorAndExposure(for: attachedDevice)
+            }
         }
         rtmpStream.videoOrientation = .portrait
         applyMirrorSetting()
     }
 
-    private func configureDefaultAutoFocusAndExposure(for device: AVCaptureDevice) {
+    /// Cấu hình không gian màu sRGB (khắc phục lỗi lệch màu P3 -> tối/xỉn trên Facebook Live),
+    /// bật tự động nâng sáng thiếu sáng và lấy nét/đo sáng liên tục.
+    nonisolated private static func configureCaptureDeviceColorAndExposure(for device: AVCaptureDevice) {
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
 
+            if device.activeFormat.supportedColorSpaces.contains(.sRGB) {
+                device.activeColorSpace = .sRGB
+            }
             if device.isFocusModeSupported(.continuousAutoFocus) {
                 device.focusMode = .continuousAutoFocus
             }

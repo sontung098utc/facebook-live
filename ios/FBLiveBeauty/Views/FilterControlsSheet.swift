@@ -55,6 +55,22 @@ public struct FilterControlsSheet: View {
                             range: 0.0...1.0,
                             formattedValue: "\(Int((presetStore.currentSettings.skinSmooth * 100).rounded()))%"
                         )
+
+                        filterSliderRow(
+                            title: "Trắng da",
+                            value: binding(for: \.skinWhiten),
+                            range: 0.0...1.0,
+                            formattedValue: "\(Int((presetStore.currentSettings.skinWhiten * 100).rounded()))%"
+                        )
+
+                        filterSliderRow(
+                            title: "Tô son",
+                            value: binding(for: \.lipTint),
+                            range: 0.0...1.0,
+                            formattedValue: "\(Int((presetStore.currentSettings.lipTint * 100).rounded()))%"
+                        )
+
+                        lipColorSwatchesRow
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 2)
@@ -86,7 +102,7 @@ public struct FilterControlsSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.height(380), .medium])
+        .presentationDetents([.height(430), .medium, .large])
         .presentationDragIndicator(.visible)
         .modifier(TranslucentLiveSheetModifier())
     }
@@ -174,6 +190,65 @@ public struct FilterControlsSheet: View {
             Slider(value: value, in: range)
                 .tint(.pink)
         }
+    }
+
+    private var lipColorSwatchesRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Màu son")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.white.opacity(0.78))
+
+            HStack(spacing: 12) {
+                ForEach(LipColor.allCases) { lip in
+                    let isSelected = presetStore.currentSettings.lipColor == lip
+                    let swatchColor = Color(
+                        red: Double(lip.rgb.r),
+                        green: Double(lip.rgb.g),
+                        blue: Double(lip.rgb.b)
+                    )
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            presetStore.currentSettings.lipColor = lip
+                            if presetStore.currentSettings.lipTint < 0.01 {
+                                presetStore.currentSettings.lipTint = 0.25
+                            }
+                        }
+                    } label: {
+                        VStack(spacing: 5) {
+                            ZStack {
+                                Circle()
+                                    .fill(swatchColor)
+                                    .frame(width: 28, height: 28)
+
+                                if isSelected {
+                                    Circle()
+                                        .stroke(Color.white, lineWidth: 2.2)
+                                        .frame(width: 35, height: 35)
+                                } else {
+                                    Circle()
+                                        .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                                        .frame(width: 28, height: 28)
+                                }
+                            }
+                            .frame(width: 36, height: 36)
+
+                            Text(lip.displayName)
+                                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
+                                .foregroundColor(isSelected ? .white : .white.opacity(0.75))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Màu son \(lip.displayName)")
+                }
+            }
+        }
+        .padding(.top, 2)
+        .padding(.bottom, 4)
     }
 
     private var actionButtonsBar: some View {

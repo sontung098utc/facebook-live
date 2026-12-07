@@ -3,8 +3,8 @@
 
 using namespace metal;
 
-/// Soft skin-tone mask in YCbCr space so smoothing focuses on skin
-/// while preserving crisp textures and true colors on products, hair, and clothing.
+/// Soft skin-tone mask in YCbCr space so smoothing and whitening target skin pixels only,
+/// preserving crisp textures and true colors on eyes, eyebrows, hair, and products.
 static inline float computeSkinMask(float3 rgb) {
     float cb = -0.168736f * rgb.r - 0.331264f * rgb.g + 0.500000f * rgb.b + 0.5f;
     float cr =  0.500000f * rgb.r - 0.418688f * rgb.g - 0.081312f * rgb.b + 0.5f;
@@ -12,7 +12,7 @@ static inline float computeSkinMask(float3 rgb) {
 
     float cbMask = smoothstep(0.27f, 0.34f, cb) * (1.0f - smoothstep(0.49f, 0.56f, cb));
     float crMask = smoothstep(0.50f, 0.55f, cr) * (1.0f - smoothstep(0.70f, 0.78f, cr));
-    float lumaMask = smoothstep(0.12f, 0.24f, luma);
+    float lumaMask = smoothstep(0.10f, 0.22f, luma);
 
     return clamp(cbMask * crMask * lumaMask, 0.0f, 1.0f);
 }
@@ -20,76 +20,97 @@ static inline float computeSkinMask(float3 rgb) {
 extern "C" {
     namespace coreimage {
 
-        /// Fast 12-tap edge-preserving bilateral surface blur with subtle skin highlight lift.
-        /// Keeps eyes, eyebrows, eyelashes, hair strands, and product details sharp at 60fps.
-        float4 skinSmoothingKernel(sampler src, float intensity, float radius, destination dest) {
+        /// Fast single-pass 9-tap (3x3) beauty kernel:
+        /// 1. Skin-tone-masked edge-preserving bilateral smoothing (zero blur on eyes, hair, products).
+        /// 2. Subtle unsharp mask / crispness boost reusing the 3x3 neighborhood so video stays sharp.
+        /// 3. Skin-masked natural rosy-white skin whitening (never blows out backgrounds).
+        /// 4. Smooth shadow lift + SDR [0.0, 1.0] clamp for bright, vivid Facebook Live H.264 output.
+        float4 skinSmoothingKernel(
+            sampler src,
+            float smoothStrength,
+            float whitenStrength,
+            float radius,
+            float shadowLift,
+            destination dest
+        ) {
             float2 centerPos = dest.coord();
             float4 center = src.sample(src.transform(centerPos));
-
-            if (intensity <= 0.001f) {
-                return center;
-            }
-
-            float3 centerRGB = center.rgb;
+            float3 centerRGB = clamp(center.rgb, 0.0f, 1.0f);
             float skinMask = computeSkinMask(centerRGB);
 
-            // Apply full smoothing to skin, and only light denoising elsewhere so products stay sharp.
-            float effectiveStrength = intensity * mix(0.20f, 1.0f, skinMask);
-            if (effectiveStrength <= 0.001f) {
-                return center;
+            float3 resultRGB = centerRGB;
+
+            // 1 & 2. Fast 9-tap (3x3) bilateral skin smoothing + crisp unsharp mask.
+            if (smoothStrength > 0.001f) {
+                float r = max(radius, 1.0f);
+                const float2 offsets[8] = {
+                    float2( r,  0.0f),
+                    float2(-r,  0.0f),
+                    float2( 0.0f,  r),
+                    float2( 0.0f, -r),
+                    float2( r,  r),
+                    float2(-r,  r),
+                    float2( r, -r),
+                    float2(-r, -r)
+                };
+                const float spatialWeights[8] = {
+                    0.85f, 0.85f, 0.85f, 0.85f,
+                    0.55f, 0.55f, 0.55f, 0.55f
+                };
+
+                // Tight range sigma keeps eyelashes, eyebrows, lips, and product edges razor-sharp.
+                float sigmaColor = mix(0.060f, 0.095f, smoothStrength);
+                float invTwoSigmaSq = 1.0f / (2.0f * sigmaColor * sigmaColor);
+
+                float3 bilateralSum = centerRGB;
+                float bilateralWeight = 1.0f;
+                float3 boxSum = centerRGB;
+
+                for (int i = 0; i < 8; ++i) {
+                    float3 sampleRGB = clamp(src.sample(src.transform(centerPos + offsets[i])).rgb, 0.0f, 1.0f);
+                    boxSum += sampleRGB;
+
+                    float3 diff = sampleRGB - centerRGB;
+                    float distSq = dot(diff, diff);
+                    float weight = spatialWeights[i] * exp(-distSq * invTwoSigmaSq);
+
+                    bilateralSum += sampleRGB * weight;
+                    bilateralWeight += weight;
+                }
+
+                float3 smoothedRGB = bilateralSum / bilateralWeight;
+                float3 localAvg = boxSum * (1.0f / 9.0f);
+
+                // Smooth strictly on skin pixels; keep non-skin pixels completely unblurred.
+                float effectiveSmooth = clamp(smoothStrength * skinMask * 0.88f, 0.0f, 0.90f);
+                resultRGB = mix(centerRGB, smoothedRGB, effectiveSmooth);
+
+                // Subtle unsharp mask: crisp on eyes/hair/products, light micro-clarity on skin.
+                float3 highFreq = centerRGB - localAvg;
+                float sharpAmount = mix(0.26f, 0.06f, skinMask);
+                resultRGB += highFreq * sharpAmount;
             }
 
-            // Tight color-distance sigma preserves high-contrast edges (eyes, brows, text, hair).
-            float sigmaColor = mix(0.065f, 0.105f, effectiveStrength);
-            float invTwoSigmaSq = 1.0f / (2.0f * sigmaColor * sigmaColor);
+            // 3. Skin-masked natural whitening (smooth midtone lift + subtle rosy-cool balance).
+            if (whitenStrength > 0.001f && skinMask > 0.001f) {
+                float luma = dot(resultRGB, float3(0.299f, 0.587f, 0.114f));
+                float midtoneGuard = smoothstep(0.06f, 0.88f, luma);
+                float w = whitenStrength * skinMask;
 
-            float rInner = max(radius * 0.5f, 1.0f);
-            float rOuter = max(radius, 1.5f);
-            float diagOuter = rOuter * 0.70710678f;
+                // Concave luminance lift brightens skin evenly without clipping highlights.
+                float lift = w * 0.24f * midtoneGuard;
+                resultRGB += lift * (1.0f - resultRGB);
 
-            const float2 offsets[12] = {
-                float2( rInner,  0.0f),
-                float2(-rInner,  0.0f),
-                float2( 0.0f,    rInner),
-                float2( 0.0f,   -rInner),
-                float2( rOuter,  0.0f),
-                float2(-rOuter,  0.0f),
-                float2( 0.0f,    rOuter),
-                float2( 0.0f,   -rOuter),
-                float2( diagOuter,  diagOuter),
-                float2(-diagOuter,  diagOuter),
-                float2( diagOuter, -diagOuter),
-                float2(-diagOuter, -diagOuter)
-            };
-
-            const float spatialWeights[12] = {
-                0.90f, 0.90f, 0.90f, 0.90f,
-                0.55f, 0.55f, 0.55f, 0.55f,
-                0.50f, 0.50f, 0.50f, 0.50f
-            };
-
-            float3 sumColor = centerRGB;
-            float sumWeight = 1.0f;
-
-            for (int i = 0; i < 12; ++i) {
-                float3 sampleRGB = src.sample(src.transform(centerPos + offsets[i])).rgb;
-                float3 diff = sampleRGB - centerRGB;
-                float distSq = dot(diff, diff);
-                float rangeWeight = exp(-distSq * invTwoSigmaSq);
-                float weight = spatialWeights[i] * rangeWeight;
-
-                sumColor += sampleRGB * weight;
-                sumWeight += weight;
+                // Subtle rosy-cool tint ("trắng hồng") to counter indoor yellow dullness.
+                resultRGB += w * float3(0.024f, 0.012f, 0.020f) * (1.0f - resultRGB);
             }
 
-            float3 smoothedRGB = sumColor / sumWeight;
-
-            // Blend original and edge-preserved smoothed image.
-            float3 resultRGB = mix(centerRGB, smoothedRGB, effectiveStrength * 0.85f);
-
-            // Subtle midtone/highlight radiance lift on skin without clipping highlights.
-            float highlightLift = intensity * 0.055f * skinMask;
-            resultRGB += highlightLift * resultRGB * (1.0f - resultRGB);
+            // 4. Smooth shadow lift so Facebook's 8-bit Rec.709 H.264 encoder doesn't crush dark areas.
+            if (shadowLift > 0.001f) {
+                float luma = dot(resultRGB, float3(0.299f, 0.587f, 0.114f));
+                float shadowRegion = 1.0f - smoothstep(0.0f, 0.55f, luma);
+                resultRGB += (shadowLift * shadowRegion) * (1.0f - resultRGB);
+            }
 
             return float4(clamp(resultRGB, 0.0f, 1.0f), center.a);
         }
