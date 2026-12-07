@@ -6,10 +6,11 @@ import os
 
 /// Real-time GPU beauty and color-grading VideoEffect for HaishinKit RTMPStream.
 /// - When Tencent Beauty AR (`TencentBeautyEngine.shared`) is licensed and active, routes camera
-///   `CVPixelBuffer` frames through Tencent's 3D AI beauty engine (`TEBeautyKit` / `XMagic`),
-///   then applies optional lighting/color grading and SDR `[0.0, 1.0]` clamping.
+///   `CVPixelBuffer` frames through Tencent's 3D AI beauty engine (`TEBeautyKit` / `XMagic`) at full
+///   native render resolution, then applies clarity/luminance sharpening (eliminating haziness),
+///   optional lighting/color grading, and SDR `[0.0, 1.0]` clamping (ZERO double-smoothing).
 /// - When Tencent license is not yet configured, gracefully falls back to the built-in 9-tap
-///   Metal skin-smoothing + whitening + lighting filter (with zero fake Vision lipstick).
+///   Metal skin-smoothing + whitening + lighting filter.
 public final class BeautyVideoEffect: VideoEffect {
     private let settingsLock: OSAllocatedUnfairLock<BeautySettings>
 
@@ -81,12 +82,16 @@ public final class BeautyVideoEffect: VideoEffect {
 
         // 1. Exposure lift (Độ sáng)
         if abs(current.exposure) > 0.001 {
-            output = output.applyingFilter(
-                "CIExposureAdjust",
-                parameters: [
-                    kCIInputEVKey: NSNumber(value: current.exposure)
-                ]
-            )
+            // Keep exposure gentle when Tencent whitening is active so whites never look milky/hazy.
+            let effectiveEV = usedTencentAR ? (current.exposure * 0.65) : current.exposure
+            if abs(effectiveEV) > 0.001 {
+                output = output.applyingFilter(
+                    "CIExposureAdjust",
+                    parameters: [
+                        kCIInputEVKey: NSNumber(value: effectiveEV)
+                    ]
+                )
+            }
         }
 
         // 2. White balance / yellow dullness removal (Khử ám vàng / xỉn màu)
@@ -102,11 +107,14 @@ public final class BeautyVideoEffect: VideoEffect {
         }
 
         // 3. Clarity / contrast (Trong trẻo)
-        if abs(current.contrast - 1.0) > 0.001 {
+        let (aiClarity, aiSharpen) = usedTencentAR ? tencentEngine.currentClarityAndSharpen : (0, 0)
+        let clarityContrastBoost: Float = usedTencentAR ? (aiClarity / 100.0) * 0.12 : 0.0
+        let totalContrast = min(max(current.contrast + clarityContrastBoost, 0.8), 1.5)
+        if abs(totalContrast - 1.0) > 0.001 {
             output = output.applyingFilter(
                 "CIColorControls",
                 parameters: [
-                    kCIInputContrastKey: NSNumber(value: current.contrast)
+                    kCIInputContrastKey: NSNumber(value: totalContrast)
                 ]
             )
         }
@@ -121,8 +129,24 @@ public final class BeautyVideoEffect: VideoEffect {
             )
         }
 
-        // 5. Fallback Metal 9-tap skin smoothing & whitening ONLY when Tencent Beauty AR is not active.
-        if !usedTencentAR {
+        // 5. Post-processing:
+        // - Tencent AR active: NEVER double-smooth; apply crisp luminance sharpening to keep eyes/hair/products sharp.
+        // - Tencent AR inactive: fall back to 9-tap Metal skin smoothing & whitening kernel.
+        if usedTencentAR {
+            let sharpenAmount = Double(aiSharpen / 100.0) * 0.55 + Double(aiClarity / 100.0) * 0.25
+            if sharpenAmount > 0.01 {
+                output = output
+                    .clampedToExtent()
+                    .applyingFilter(
+                        "CISharpenLuminance",
+                        parameters: [
+                            kCIInputSharpnessKey: NSNumber(value: sharpenAmount),
+                            kCIInputRadiusKey: NSNumber(value: 1.2)
+                        ]
+                    )
+                    .cropped(to: originalExtent)
+            }
+        } else {
             output = applyBeautyKernel(
                 to: output,
                 extent: originalExtent,

@@ -1,4 +1,5 @@
 import Combine
+import CoreGraphics
 import CoreVideo
 import Foundation
 import os
@@ -13,9 +14,9 @@ import XMagic
 public struct TencentBeautyParams: Codable, Equatable, Sendable {
     public static let range: ClosedRange<Float> = 0...100
 
-    /// Mịn da (`smooth.smooth`)
+    /// Mịn da (`BEAUTY_SMOOTH`)
     public var smooth: Float
-    /// Trắng da (`beauty.whiten`)
+    /// Trắng da (`BEAUTY_WHITEN`)
     public var whiten: Float
     /// Hồng hào (`beauty.ruddy`)
     public var ruddy: Float
@@ -25,20 +26,26 @@ public struct TencentBeautyParams: Codable, Equatable, Sendable {
     public var bigEyes: Float
     /// Nâng / thon mũi (`basicV7.thinNose`)
     public var noseSlim: Float
-    /// Son môi tự nhiên (`beauty.faceFeatureLipsLut`)
+    /// Son môi tự nhiên (`BEAUTY_MOUTH_LIPSTICK`)
     public var lipstick: Float
-    /// Má hồng (`beauty.faceFeatureRedCheek`)
+    /// Má hồng (`BEAUTY_FACE_RED_CHEEK`)
     public var blush: Float
+    /// Độ trong trẻo (khử mờ/đục, tăng tương phản trong veo, 0...100)
+    public var clarity: Float
+    /// Độ sắc nét (`smooth.sharpen` + luminance sharpen, 0...100)
+    public var sharpen: Float
 
     public init(
-        smooth: Float = 55,
-        whiten: Float = 45,
-        ruddy: Float = 25,
-        slimFace: Float = 30,
+        smooth: Float = 36,
+        whiten: Float = 34,
+        ruddy: Float = 22,
+        slimFace: Float = 28,
         bigEyes: Float = 20,
-        noseSlim: Float = 20,
-        lipstick: Float = 30,
-        blush: Float = 15
+        noseSlim: Float = 18,
+        lipstick: Float = 28,
+        blush: Float = 15,
+        clarity: Float = 45,
+        sharpen: Float = 40
     ) {
         self.smooth = smooth
         self.whiten = whiten
@@ -48,6 +55,26 @@ public struct TencentBeautyParams: Codable, Equatable, Sendable {
         self.noseSlim = noseSlim
         self.lipstick = lipstick
         self.blush = blush
+        self.clarity = clarity
+        self.sharpen = sharpen
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case smooth, whiten, ruddy, slimFace, bigEyes, noseSlim, lipstick, blush, clarity, sharpen
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.smooth = try container.decodeIfPresent(Float.self, forKey: .smooth) ?? 36
+        self.whiten = try container.decodeIfPresent(Float.self, forKey: .whiten) ?? 34
+        self.ruddy = try container.decodeIfPresent(Float.self, forKey: .ruddy) ?? 22
+        self.slimFace = try container.decodeIfPresent(Float.self, forKey: .slimFace) ?? 28
+        self.bigEyes = try container.decodeIfPresent(Float.self, forKey: .bigEyes) ?? 20
+        self.noseSlim = try container.decodeIfPresent(Float.self, forKey: .noseSlim) ?? 18
+        self.lipstick = try container.decodeIfPresent(Float.self, forKey: .lipstick) ?? 28
+        self.blush = try container.decodeIfPresent(Float.self, forKey: .blush) ?? 15
+        self.clarity = try container.decodeIfPresent(Float.self, forKey: .clarity) ?? 45
+        self.sharpen = try container.decodeIfPresent(Float.self, forKey: .sharpen) ?? 40
     }
 
     public var clamped: TencentBeautyParams {
@@ -60,7 +87,9 @@ public struct TencentBeautyParams: Codable, Equatable, Sendable {
             bigEyes: c(bigEyes),
             noseSlim: c(noseSlim),
             lipstick: c(lipstick),
-            blush: c(blush)
+            blush: c(blush),
+            clarity: c(clarity),
+            sharpen: c(sharpen)
         )
     }
 
@@ -72,20 +101,25 @@ public struct TencentBeautyParams: Codable, Equatable, Sendable {
         bigEyes: 0,
         noseSlim: 0,
         lipstick: 0,
-        blush: 0
+        blush: 0,
+        clarity: 0,
+        sharpen: 0
     )
 
+    /// Chuẩn TikTok sắc nét: mịn tự nhiên không nhòe, trắng hồng trong veo, sắc nét mắt/tóc/sản phẩm.
     public static let tiktokDefault = TencentBeautyParams()
 
     public static let natural = TencentBeautyParams(
-        smooth: 40,
-        whiten: 30,
-        ruddy: 18,
-        slimFace: 18,
+        smooth: 26,
+        whiten: 24,
+        ruddy: 16,
+        slimFace: 16,
         bigEyes: 12,
         noseSlim: 12,
-        lipstick: 20,
-        blush: 10
+        lipstick: 18,
+        blush: 10,
+        clarity: 40,
+        sharpen: 35
     )
 }
 
@@ -99,12 +133,15 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
         var isInitializing: Bool = false
         var isReady: Bool = false
         var isEnabled: Bool = false
+        var lastRenderSize: CGSize = .zero
+        var clarity: Float = 45
+        var sharpen: Float = 40
         #if canImport(TEBeautyKit)
         var beautyKit: TEBeautyKit?
         #endif
     }
 
-    private let stateLock = OSAllocatedUnfairLock(initialState: EngineState())
+    private let stateLock: OSAllocatedUnfairLock<EngineState>
     private let userDefaults: UserDefaults
 
     @Published public private(set) var isReady: Bool = false
@@ -114,6 +151,10 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
             if clamped != params {
                 params = clamped
                 return
+            }
+            stateLock.withLock { state in
+                state.clarity = clamped.clarity
+                state.sharpen = clamped.sharpen
             }
             saveParams(clamped)
             applyParamsToKit(clamped)
@@ -131,6 +172,11 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Thread-safe snapshot of `(clarity, sharpen)` in `0...100` for post-Tencent crispness pass.
+    public var currentClarityAndSharpen: (clarity: Float, sharpen: Float) {
+        stateLock.withLock { ($0.clarity, $0.sharpen) }
+    }
+
     /// Exposes the underlying `TEBeautyKit` instance (when active) for optional `TEPanelView` integration.
     public var underlyingBeautyKit: AnyObject? {
         stateLock.withLock { state in
@@ -144,12 +190,20 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
 
     public init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
+        let initial: TencentBeautyParams
         if let data = userDefaults.data(forKey: Self.paramsStorageKey),
            let decoded = try? JSONDecoder().decode(TencentBeautyParams.self, from: data) {
-            self._params = Published(initialValue: decoded.clamped)
+            initial = decoded.clamped
         } else {
-            self._params = Published(initialValue: .tiktokDefault)
+            initial = .tiktokDefault
         }
+        self._params = Published(initialValue: initial)
+        self.stateLock = OSAllocatedUnfairLock(
+            initialState: EngineState(
+                clarity: initial.clarity,
+                sharpen: initial.sharpen
+            )
+        )
     }
 
     /// Initializes `TEBeautyKit` asynchronously after license activation succeeds.
@@ -179,6 +233,7 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
                 state.beautyKit = beautyKit
                 state.isInitializing = false
                 state.isReady = true
+                state.lastRenderSize = .zero
             }
 
             self.applyParamsToKit(initialParams)
@@ -206,7 +261,7 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
         self.params = newParams.clamped
     }
 
-    /// Resets Tencent beauty sliders to the default TikTok live look.
+    /// Resets Tencent beauty sliders to the crisp default TikTok live look.
     @MainActor
     public func resetToDefault() {
         self.params = .tiktokDefault
@@ -219,18 +274,30 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
     }
 
     /// Processes a camera `CVPixelBuffer` through `TEBeautyKit` on the video rendering queue.
-    /// Returns the processed `CVPixelBuffer`, or `nil` if Tencent Beauty AR is inactive or unavailable.
+    /// Synchronizes `TEBeautyKit.setRenderSize(_:)` to the exact pixel buffer dimensions so frames
+    /// are always rendered at full native HD/FHD resolution without downscale blur.
     public func processPixelBuffer(_ pixelBuffer: CVPixelBuffer) -> CVPixelBuffer? {
         #if canImport(TEBeautyKit)
-        let kit: TEBeautyKit? = stateLock.withLock { state in
-            guard state.isReady, state.isEnabled else { return nil }
-            return state.beautyKit
-        }
-        guard let kit else { return nil }
-
         let width = Int32(CVPixelBufferGetWidth(pixelBuffer))
         let height = Int32(CVPixelBufferGetHeight(pixelBuffer))
         guard width > 0, height > 0 else { return nil }
+
+        let renderSize = CGSize(width: CGFloat(width), height: CGFloat(height))
+        let (kit, needsResize): (TEBeautyKit?, Bool) = stateLock.withLock { state in
+            guard state.isReady, state.isEnabled, let kit = state.beautyKit else {
+                return (nil, false)
+            }
+            if state.lastRenderSize != renderSize {
+                state.lastRenderSize = renderSize
+                return (kit, true)
+            }
+            return (kit, false)
+        }
+        guard let kit else { return nil }
+
+        if needsResize {
+            kit.setRenderSize(renderSize)
+        }
 
         guard let originTopLeft = YtLightImageOrigin(rawValue: 0),
               let rotation0 = YtLightDeviceCameraOrientation(rawValue: 0) else {
@@ -269,6 +336,7 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
             state.beautyKit = nil
             state.isReady = false
             state.isInitializing = false
+            state.lastRenderSize = .zero
         }
         Task { @MainActor [weak self] in
             self?.isReady = false
@@ -297,7 +365,8 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
             ("basicV7.enlargeEye", value.bigEyes),
             ("basicV7.thinNose", value.noseSlim),
             (BEAUTY_MOUTH_LIPSTICK, value.lipstick),
-            (BEAUTY_FACE_RED_CHEEK, value.blush)
+            (BEAUTY_FACE_RED_CHEEK, value.blush),
+            ("smooth.sharpen", value.sharpen)
         ]
 
         let sdkParams: [TESDKParam] = items.map { name, amount in

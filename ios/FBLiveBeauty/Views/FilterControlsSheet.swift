@@ -217,6 +217,20 @@ public struct FilterControlsSheet: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 12) {
                     filterSliderRow(
+                        title: "Độ sắc nét",
+                        value: tencentBinding(for: \.sharpen),
+                        range: 0...100,
+                        formattedValue: "\(Int(tencentEngine.params.sharpen.rounded()))"
+                    )
+
+                    filterSliderRow(
+                        title: "Độ trong trẻo",
+                        value: tencentBinding(for: \.clarity),
+                        range: 0...100,
+                        formattedValue: "\(Int(tencentEngine.params.clarity.rounded()))"
+                    )
+
+                    filterSliderRow(
                         title: "Mịn da",
                         value: tencentBinding(for: \.smooth),
                         range: 0...100,
