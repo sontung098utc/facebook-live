@@ -166,7 +166,8 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
         guard shouldStart else { return }
 
         let initialParams = self.params
-        TEBeautyKit.createXMagic(EFFECT_MODE_PRO) { [weak self] beautyKit in
+        let proMode = EffectMode(rawValue: 1) ?? EffectMode(rawValue: 0)!
+        TEBeautyKit.createXMagic(proMode) { [weak self] beautyKit in
             guard let self else { return }
             guard let beautyKit else {
                 self.stateLock.withLock { $0.isInitializing = false }
@@ -231,12 +232,17 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
         let height = Int32(CVPixelBufferGetHeight(pixelBuffer))
         guard width > 0, height > 0 else { return nil }
 
+        guard let originTopLeft = YtLightImageOrigin(rawValue: 0),
+              let rotation0 = YtLightDeviceCameraOrientation(rawValue: 0) else {
+            return nil
+        }
+
         let output = kit.processPixelData(
             pixelBuffer,
             pixelDataWidth: width,
             pixelDataHeight: height,
-            with: YtLightImageOriginTopLeft,
-            with: YtLightCameraRotation0
+            with: originTopLeft,
+            with: rotation0
         )
         return output?.pixelData?.data
         #else
