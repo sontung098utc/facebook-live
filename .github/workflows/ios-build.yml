@@ -1,0 +1,67 @@
+name: iOS Build & Unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build FBLiveBeauty (iOS Release Unsigned)
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print Xcode & Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Resolve Swift Package dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project ios/FBLiveBeauty.xcodeproj \
+            -scheme FBLiveBeauty
+
+      - name: Build unsigned iOS app (Release)
+        run: |
+          xcodebuild build \
+            -project ios/FBLiveBeauty.xcodeproj \
+            -scheme FBLiveBeauty \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned .ipa
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/FBLiveBeauty.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: Built .app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf Payload FBLiveBeauty-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry FBLiveBeauty-unsigned.ipa Payload
+          ls -lh FBLiveBeauty-unsigned.ipa
+
+      - name: Upload unsigned .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FBLiveBeauty-unsigned-ipa
+          path: FBLiveBeauty-unsigned.ipa
+          retention-days: 30
