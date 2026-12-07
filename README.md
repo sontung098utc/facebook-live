@@ -1,10 +1,35 @@
 # FBLiveBeauty
 
-Ứng dụng iPhone (iOS 16+) nội bộ chuyên dụng để phát **Facebook Live** lên **Fanpage** và **Nick cá nhân**, tích hợp bộ lọc làm đẹp thời gian thực (sáng da, khử ám vàng, trong trẻo, mịn da tự nhiên) bằng Metal/CoreImage và giao thức RTMPS ổn định qua HaishinKit.
+Ứng dụng iPhone (iOS 16+) nội bộ chuyên dụng để phát **Facebook Live** lên **Fanpage** và **Nick cá nhân**, tích hợp **Tencent Beauty AR SDK (S1-07 + TEBeautyKit)** cho hiệu ứng làm đẹp 3D chuẩn TikTok (mịn da, trắng hồng, bóp mặt V-line, to mắt, nâng mũi, son môi & má hồng tự nhiên) cùng giao thức RTMPS ổn định qua HaishinKit.
 
 ---
 
-## 1. Hướng dẫn lấy Facebook Persistent Stream Key (Khóa luồng cố định)
+## 1. Hướng dẫn kích hoạt Tencent Beauty AR S1-07 (Dùng thử miễn phí 14 ngày, gia hạn lên 28 ngày)
+
+Ứng dụng cho phép nhập trực tiếp **License URL** và **License Key** ngay trên iPhone — bạn **không cần build lại file `.ipa`** mỗi lần gia hạn dùng thử hoặc nâng cấp gói trả phí.
+
+### 4 bước lấy Trial License miễn phí trên Tencent Cloud
+
+1. **Mở app FBLiveBeauty trên iPhone và lấy Bundle ID thực tế:**
+   - Nhấn vào nút **Beauty AI / License** ở góc trên màn hình.
+   - Nhấn **Sao chép Bundle ID** (lưu ý: khi cài qua Sideloadly/AltStore bằng Apple ID miễn phí, công cụ ký có thể tự thêm hậu tố vào Bundle ID gốc — hãy luôn dùng đúng Bundle ID hiển thị trong app!).
+2. **Đăng ký / Đăng nhập Tencent Cloud (bản Quốc tế):**
+   - Truy cập **https://console.tencentcloud.com/trtc** (hoặc tìm dịch vụ **Tencent Effect / Beauty AR** trong bảng điều khiển TRTC).
+   - Tạo tài khoản miễn phí bằng email/Google/GitHub.
+3. **Tạo gói dùng thử S1-07 miễn phí (14 ngày, hỗ trợ gia hạn thêm 14 ngày = 28 ngày):**
+   - Vào mục **Beauty AR (Tencent Effect) → License Management → Trial / Create Free Trial**.
+   - Chọn gói **S1-07** (hỗ trợ đầy đủ làm đẹp da, tạo hình khuôn mặt V-line, trang điểm tự nhiên).
+   - Ở mục **iOS Bundle ID**, dán **chính xác Bundle ID** bạn vừa sao chép ở Bước 1 → nhấn xác nhận tạo License.
+4. **Dán License vào app FBLiveBeauty trên iPhone:**
+   - Trong trang quản lý License vừa tạo, sao chép **License URL** và **License Key**.
+   - Mở lại app **FBLiveBeauty → Beauty AI / License** → dán cả 2 thông tin vào và nhấn **Kích hoạt Tencent Beauty AR**.
+   - Khi trạng thái hiện **Đã kích hoạt chuẩn TikTok!**, toàn bộ thanh trượt làm đẹp 3D & trang điểm sẽ sẵn sàng hoạt động ngay lập tức.
+
+> **Mẹo:** Khi chưa nhập License, ứng dụng vẫn mở được bình thường và sử dụng bộ lọc sáng/mịn cơ bản bằng Metal để bạn kiểm tra camera và kết nối Facebook Live trước.
+
+---
+
+## 2. Hướng dẫn lấy Facebook Persistent Stream Key (Khóa luồng cố định)
 
 Để phát trực tiếp từ **FBLiveBeauty**, bạn cần lấy **Khóa luồng (Stream Key)** từ Facebook Live Producer. Khuyên dùng **Khóa luồng cố định (Persistent Stream Key)** để chỉ cần cài đặt một lần và tái sử dụng cho các buổi live sau.
 
@@ -28,13 +53,13 @@
 
 ---
 
-## 2. Hướng dẫn Build ứng dụng
+## 3. Hướng dẫn Build ứng dụng
 
 ### Cách A: Build tự động trên GitHub Actions (Dành cho máy Windows — Không cần máy Mac)
 
-Dự án đã cấu hình sẵn workflow `.github/workflows/ios-build.yml` chạy trên máy chủ macOS (`macos-15`) của GitHub.
+Dự án đã cấu hình sẵn workflow `.github/workflows/ios-build.yml` chạy trên máy chủ macOS (`macos-15`) của GitHub (tự động chạy `xcodegen generate`, `pod install`, resolve SPM `HaishinKit`, build Release và đóng gói `.ipa`).
 
-1. Đẩy (push) mã nguồn này lên một repository trên **GitHub** (có thể để Private hoặc Public).
+1. Đẩy (push) mã nguồn này lên repository trên **GitHub**.
 2. Vào tab **Actions** trên GitHub → chọn workflow **iOS Build & Unsigned IPA**.
 3. Nhấn **Run workflow** (hoặc workflow sẽ tự chạy mỗi khi bạn push lên nhánh `main`/`master`).
 4. Đợi khoảng 3–5 phút để GitHub build xong.
@@ -42,18 +67,19 @@ Dự án đã cấu hình sẵn workflow `.github/workflows/ios-build.yml` chạ
 
 ### Cách B: Build trực tiếp trên máy Mac bằng Xcode
 
-**Yêu cầu:** macOS với Xcode 15.0+ và Homebrew.
+**Yêu cầu:** macOS với Xcode 15.0+, Homebrew và CocoaPods.
 
 ```bash
-# 1. Cài đặt XcodeGen (nếu chưa có)
-brew install xcodegen
+# 1. Cài đặt XcodeGen và CocoaPods (nếu chưa có)
+brew install xcodegen cocoapods
 
-# 2. Tạo file Xcode project từ ios/project.yml
+# 2. Tạo file Xcode project từ ios/project.yml và cài Tencent Beauty AR SDK qua CocoaPods
 cd ios
 xcodegen generate
+pod install --repo-update
 
-# 3. Mở project bằng Xcode
-open FBLiveBeauty.xcodeproj
+# 3. Mở WORKSPACE bằng Xcode (lưu ý mở .xcworkspace, KHÔNG mở .xcodeproj)
+open FBLiveBeauty.xcworkspace
 ```
 
 Trong Xcode:
@@ -63,7 +89,7 @@ Trong Xcode:
 
 ---
 
-## 3. Hướng dẫn cài đặt lên iPhone
+## 4. Hướng dẫn cài đặt lên iPhone
 
 ### Chuẩn bị trên iPhone (iOS 16+)
 - Bật **Chế độ nhà phát triển (Developer Mode)**: vào *Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển* → Bật và khởi động lại máy.
@@ -83,10 +109,10 @@ Trong Xcode:
 4. AltStore sẽ tự ký và cài đặt, đồng thời hỗ trợ tự động gia hạn mỗi khi iPhone và máy tính chung mạng Wi-Fi.
 
 ### Cách 3: Cài trực tiếp qua Xcode (Trên máy Mac)
-- Làm theo **Cách B** ở mục 2, cắm cáp USB và nhấn Run (`⌘ + R`) trong Xcode.
+- Làm theo **Cách B** ở mục 3, cắm cáp USB và nhấn Run (`⌘ + R`) trong Xcode.
 
 ### Cách 4: Phân phối nội bộ qua TestFlight (Cho đội ngũ nhiều iPhone)
 Nếu có tài khoản **Apple Developer Program** ($99/năm):
-1. Mở `ios/FBLiveBeauty.xcodeproj` trên Xcode, cấu hình **Team** và **Bundle Identifier** trên App Store Connect.
+1. Mở `ios/FBLiveBeauty.xcworkspace` trên Xcode, cấu hình **Team** và **Bundle Identifier** trên App Store Connect.
 2. Chọn **Product → Archive** → nhấn **Distribute App → TestFlight & App Store**.
 3. Mời thành viên nội bộ cài ứng dụng **TestFlight** trên iPhone để tải và cập nhật **FBLiveBeauty** dễ dàng (thời hạn 90 ngày mỗi bản build, không cần cắm máy tính).

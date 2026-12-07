@@ -1,0 +1,22 @@
+platform :ios, '16.0'
+use_frameworks! :linkage => :static
+inhibit_all_warnings!
+
+target 'FBLiveBeauty' do
+  # Tencent Beauty AR SDK (S1-07: TikTok-grade 3D beauty, skin whitening, face shaping, natural makeup)
+  pod 'TencentEffect_S1-07', :podspec => 'https://mediacloud-76607.gzc.vod.tencent-cloud.com/TencentEffect/iOS/podspec/latest/TencentEffect_S1-07.podspec'
+  pod 'TEBeautyKit', :podspec => 'https://mediacloud-76607.gzc.vod.tencent-cloud.com/TencentEffect/iOS/TEBeautyKit/latest/TEBeautyKit.podspec'
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '16.0'
+      config.build_settings['ENABLE_BITCODE'] = 'NO'
+      # Prevent Xcode 15/16 code-signing errors on Pod resource bundles (e.g., TEBeautyKitResources)
+      if target.respond_to?(:product_type) && target.product_type == 'com.apple.product-type.bundle'
+        config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+      end
+    end
+  end
+end

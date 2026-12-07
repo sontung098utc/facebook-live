@@ -4,12 +4,14 @@ import Foundation
 import HaishinKit
 import os
 
-/// Real-time GPU beauty, skin whitening, natural lipstick, and color-grading VideoEffect for HaishinKit RTMPStream.
-/// Uses lazy CoreImage filter graphs, a once-loaded 9-tap Metal CIKernel, and an async throttled Vision lip processor
-/// with zero per-frame CIKernel/CIContext allocations for smooth multi-hour Facebook Live streaming.
+/// Real-time GPU beauty and color-grading VideoEffect for HaishinKit RTMPStream.
+/// - When Tencent Beauty AR (`TencentBeautyEngine.shared`) is licensed and active, routes camera
+///   `CVPixelBuffer` frames through Tencent's 3D AI beauty engine (`TEBeautyKit` / `XMagic`),
+///   then applies optional lighting/color grading and SDR `[0.0, 1.0]` clamping.
+/// - When Tencent license is not yet configured, gracefully falls back to the built-in 9-tap
+///   Metal skin-smoothing + whitening + lighting filter (with zero fake Vision lipstick).
 public final class BeautyVideoEffect: VideoEffect {
     private let settingsLock: OSAllocatedUnfairLock<BeautySettings>
-    private let lipTintProcessor = LipTintProcessor()
 
     /// Compiled once from `default.metallib`; nil if the Metal library is unavailable.
     private static let skinSmoothingKernel: CIKernel? = {
@@ -42,12 +44,40 @@ public final class BeautyVideoEffect: VideoEffect {
 
     public override func execute(_ image: CIImage, info: CMSampleBuffer?) -> CIImage {
         let current = settings
-        if current.isIdentity {
+        let tencentEngine = TencentBeautyEngine.shared
+        var usedTencentAR = false
+        var output = image
+
+        // 0. Tencent Beauty AR (TikTok-grade 3D beauty, face shaping, natural makeup) when active.
+        if tencentEngine.isActiveForProcessing,
+           let sampleBuffer = info,
+           let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+           let processedBuffer = tencentEngine.processPixelBuffer(pixelBuffer) {
+            var processedImage = CIImage(cvPixelBuffer: processedBuffer)
+            let targetExtent = image.extent
+            let srcExtent = processedImage.extent
+            if srcExtent.width > 0, srcExtent.height > 0,
+               (abs(srcExtent.width - targetExtent.width) > 0.5 || abs(srcExtent.height - targetExtent.height) > 0.5) {
+                let scaleX = targetExtent.width / srcExtent.width
+                let scaleY = targetExtent.height / srcExtent.height
+                processedImage = processedImage.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+            }
+            if abs(processedImage.extent.origin.x - targetExtent.origin.x) > 0.5
+                || abs(processedImage.extent.origin.y - targetExtent.origin.y) > 0.5 {
+                let dx = targetExtent.origin.x - processedImage.extent.origin.x
+                let dy = targetExtent.origin.y - processedImage.extent.origin.y
+                processedImage = processedImage.transformed(by: CGAffineTransform(translationX: dx, y: dy))
+            }
+            output = processedImage
+            usedTencentAR = true
+        }
+
+        // Fast bypass when neither Tencent AR nor lighting/Metal adjustments are active.
+        if !usedTencentAR && current.isIdentity {
             return image
         }
 
-        let originalExtent = image.extent
-        var output = image
+        let originalExtent = output.extent
 
         // 1. Exposure lift (Độ sáng)
         if abs(current.exposure) > 0.001 {
@@ -91,29 +121,17 @@ public final class BeautyVideoEffect: VideoEffect {
             )
         }
 
-        // 5. Fast 9-tap Metal skin smoothing + crisp sharpening + skin whitening + shadow lift
-        output = applyBeautyKernel(
-            to: output,
-            extent: originalExtent,
-            smoothStrength: current.skinSmooth,
-            whitenStrength: current.skinWhiten
-        )
-
-        // 6. Natural Vision-tracked lipstick (non-blocking ~12Hz async landmark tracking on raw camera frame)
-        if current.lipTint > 0.001 {
-            lipTintProcessor.submitFrameIfReady(image: image)
-            if let lipMask = lipTintProcessor.currentLipMask(for: originalExtent) {
-                output = applyLipTint(
-                    to: output,
-                    mask: lipMask,
-                    extent: originalExtent,
-                    color: current.lipColor,
-                    strength: current.lipTint
-                )
-            }
+        // 5. Fallback Metal 9-tap skin smoothing & whitening ONLY when Tencent Beauty AR is not active.
+        if !usedTencentAR {
+            output = applyBeautyKernel(
+                to: output,
+                extent: originalExtent,
+                smoothStrength: current.skinSmooth,
+                whitenStrength: current.skinWhiten
+            )
         }
 
-        // 7. Strict SDR [0.0, 1.0] clamp so iPhone EDR/HDR values don't get crushed by H.264 8-bit encoder.
+        // 6. Strict SDR [0.0, 1.0] clamp so iPhone EDR/HDR values don't get crushed by H.264 8-bit encoder.
         return output.applyingFilter(
             "CIColorClamp",
             parameters: [
@@ -179,48 +197,5 @@ public final class BeautyVideoEffect: VideoEffect {
         }
 
         return fallback
-    }
-
-    private func applyLipTint(
-        to image: CIImage,
-        mask: CIImage,
-        extent: CGRect,
-        color: LipColor,
-        strength: Float
-    ) -> CIImage {
-        let rgb = color.rgb
-        let lipSolid = CIImage(
-            color: CIColor(
-                red: CGFloat(rgb.r),
-                green: CGFloat(rgb.g),
-                blue: CGFloat(rgb.b),
-                alpha: 1.0
-            )
-        ).cropped(to: extent)
-
-        // SoftLight preserves natural lip highlights, gloss, and fine texture while tinting.
-        let tinted = lipSolid.applyingFilter(
-            "CISoftLightBlendMode",
-            parameters: [kCIInputBackgroundImageKey: image]
-        )
-
-        let opacity = CGFloat(min(max(strength, 0.0), 1.0) * 0.85)
-        let scaledMask = mask.applyingFilter(
-            "CIColorMatrix",
-            parameters: [
-                "inputRVector": CIVector(x: opacity, y: 0, z: 0, w: 0),
-                "inputGVector": CIVector(x: 0, y: opacity, z: 0, w: 0),
-                "inputBVector": CIVector(x: 0, y: 0, z: opacity, w: 0),
-                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)
-            ]
-        )
-
-        return tinted.applyingFilter(
-            "CIBlendWithMask",
-            parameters: [
-                kCIInputBackgroundImageKey: image,
-                kCIInputMaskImageKey: scaledMask
-            ]
-        )
     }
 }

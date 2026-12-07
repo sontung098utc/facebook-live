@@ -19,6 +19,8 @@ Payload/
 *.dSYM
 ios/*.xcodeproj
 ios/*.xcworkspace
+ios/Pods/
+ios/Podfile.lock
 .swiftpm/
 Packages/
 Package.resolved

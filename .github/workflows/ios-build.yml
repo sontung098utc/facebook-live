@@ -16,10 +16,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Print Xcode & Swift versions
+      - name: Print Xcode, Swift & CocoaPods versions
         run: |
           xcodebuild -version
           swift --version
+          pod --version || brew install cocoapods
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -28,16 +29,20 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
+      - name: Install CocoaPods (TencentEffect S1-07 & TEBeautyKit)
+        working-directory: ios
+        run: pod install --repo-update
+
       - name: Resolve Swift Package dependencies
         run: |
           xcodebuild -resolvePackageDependencies \
-            -project ios/FBLiveBeauty.xcodeproj \
+            -workspace ios/FBLiveBeauty.xcworkspace \
             -scheme FBLiveBeauty
 
       - name: Build unsigned iOS app (Release)
         run: |
           xcodebuild build \
-            -project ios/FBLiveBeauty.xcodeproj \
+            -workspace ios/FBLiveBeauty.xcworkspace \
             -scheme FBLiveBeauty \
             -configuration Release \
             -sdk iphoneos \

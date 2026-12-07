@@ -5,9 +5,12 @@ public struct LiveStudioView: View {
     @StateObject private var streamManager = LiveStreamManager()
     @StateObject private var presetStore = PresetStore()
     @StateObject private var profileStore = ProfileStore()
+    @ObservedObject private var licenseStore = TencentLicenseStore.shared
+    @ObservedObject private var tencentEngine = TencentBeautyEngine.shared
 
     @State private var showFilterSheet = false
     @State private var showChannelSheet = false
+    @State private var showLicenseSheet = false
     @State private var showMissingProfileAlert = false
     @State private var showStopConfirmAlert = false
 
@@ -18,6 +21,7 @@ public struct LiveStudioView: View {
 
     @State private var liveDotPulse = false
 
+    @MainActor
     public init() {}
 
     public var body: some View {
@@ -64,10 +68,13 @@ public struct LiveStudioView: View {
                 .allowsHitTesting(false)
 
                 // Main HUD overlay
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     topHUDBar
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
+
+                    beautyLicensePillRow
+                        .padding(.horizontal, 16)
 
                     statusAndThermalBanners
                         .padding(.horizontal, 16)
@@ -97,10 +104,23 @@ public struct LiveStudioView: View {
             }
         }
         .sheet(isPresented: $showFilterSheet) {
-            FilterControlsSheet(presetStore: presetStore)
+            FilterControlsSheet(
+                presetStore: presetStore,
+                licenseStore: licenseStore,
+                tencentEngine: tencentEngine,
+                onOpenLicense: {
+                    showFilterSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        showLicenseSheet = true
+                    }
+                }
+            )
         }
         .sheet(isPresented: $showChannelSheet) {
             ChannelManagerView(profileStore: profileStore)
+        }
+        .sheet(isPresented: $showLicenseSheet) {
+            TencentLicenseSheet(licenseStore: licenseStore)
         }
         .alert("Chưa thiết lập kênh Live", isPresented: $showMissingProfileAlert) {
             Button("Thiết lập kênh") {
@@ -122,6 +142,64 @@ public struct LiveStudioView: View {
     }
 
     // MARK: - Top HUD
+
+    private var beautyLicensePillRow: some View {
+        HStack {
+            Button {
+                triggerImpact(.light)
+                showLicenseSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    switch licenseStore.status {
+                    case .active:
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 8, height: 8)
+                        Text("Beauty AI")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.white)
+                        Text("TikTok")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.green)
+
+                    case .validating:
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            .scaleEffect(0.7)
+                        Text("Đang kiểm tra License…")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+
+                    case .notConfigured, .failed:
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 8, height: 8)
+                        Text("Kích hoạt TikTok Beauty")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.orange)
+                    }
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white.opacity(0.65))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(
+                            licenseStore.status.isActive
+                                ? Color.green.opacity(0.45)
+                                : Color.orange.opacity(0.45),
+                            lineWidth: 1
+                        )
+                )
+            }
+
+            Spacer()
+        }
+    }
 
     private var topHUDBar: some View {
         HStack(alignment: .center, spacing: 10) {

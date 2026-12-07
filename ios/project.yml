@@ -25,16 +25,21 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.internal.fblivebeauty
         PRODUCT_NAME: FBLiveBeauty
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "3"
         SWIFT_VERSION: "5.9"
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_FILE: FBLiveBeauty/Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: FBLiveBeauty/App/FBLiveBeauty-Bridging-Header.h
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
         SUPPORTS_MACCATALYST: NO
+        ENABLE_BITCODE: NO
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-ObjC"
         MTL_COMPILER_FLAGS: "-fcikernel"
         MTLLINKER_FLAGS: "-fcikernel"
     dependencies:
