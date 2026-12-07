@@ -88,6 +88,7 @@ public final class LiveStreamManager: ObservableObject {
             selector: #selector(rtmpStatusHandler(_:)),
             observer: self
         )
+        rtmpStream.screen.stopRunning()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -104,6 +105,17 @@ public final class LiveStreamManager: ObservableObject {
             session.automaticallyConfiguresCaptureDeviceForWideColor = false
         }
 
+        // Bật chế độ offscreen để HaishinKit 1.9.1 chạy pipeline CoreImage VideoEffect (mặc định .passthrough sẽ bỏ qua filter).
+        var mixerSettings = rtmpStream.videoMixerSettings
+        mixerSettings.mode = .offscreen
+        rtmpStream.videoMixerSettings = mixerSettings
+
+        rtmpStream.screen.size = CGSize(
+            width: StreamResolution.hd720.width,
+            height: StreamResolution.hd720.height
+        )
+        rtmpStream.screen.frameRate = 30
+
         rtmpStream.frameRate = 30
         rtmpStream.sessionPreset = .hd1280x720
         rtmpStream.videoOrientation = .portrait
@@ -112,6 +124,7 @@ public final class LiveStreamManager: ObservableObject {
 
         // Đăng ký BeautyVideoEffect trên luồng RTMPStream để cả preview và encoder H.264 đều nhận frame đã làm đẹp.
         _ = rtmpStream.registerVideoEffect(beautyEffect)
+        rtmpStream.screen.startRunning()
 
         if let audioDevice = AVCaptureDevice.default(for: .audio) {
             rtmpStream.attachAudio(audioDevice) { _, error in
@@ -155,6 +168,17 @@ public final class LiveStreamManager: ObservableObject {
         rtmpStream.configuration { session in
             session.automaticallyConfiguresCaptureDeviceForWideColor = false
         }
+        var mixerSettings = rtmpStream.videoMixerSettings
+        mixerSettings.mode = .offscreen
+        rtmpStream.videoMixerSettings = mixerSettings
+
+        rtmpStream.screen.size = CGSize(
+            width: profile.resolution.width,
+            height: profile.resolution.height
+        )
+        rtmpStream.screen.frameRate = 30
+        rtmpStream.screen.startRunning()
+
         rtmpStream.sessionPreset = (profile.resolution == .fhd1080) ? .hd1920x1080 : .hd1280x720
         rtmpStream.frameRate = 30
         rtmpStream.videoOrientation = .portrait
