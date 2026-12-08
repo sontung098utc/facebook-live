@@ -19,6 +19,7 @@ public struct FilterControlsSheet: View {
     }
 
     @ObservedObject private var presetStore: PresetStore
+    @ObservedObject private var streamManager: LiveStreamManager
     @ObservedObject private var licenseStore: TencentLicenseStore
     @ObservedObject private var tencentEngine: TencentBeautyEngine
     private let onOpenLicense: (() -> Void)?
@@ -33,11 +34,13 @@ public struct FilterControlsSheet: View {
     @MainActor
     public init(
         presetStore: PresetStore,
+        streamManager: LiveStreamManager,
         licenseStore: TencentLicenseStore = .shared,
         tencentEngine: TencentBeautyEngine = .shared,
         onOpenLicense: (() -> Void)? = nil
     ) {
         self.presetStore = presetStore
+        self.streamManager = streamManager
         self.licenseStore = licenseStore
         self.tencentEngine = tencentEngine
         self.onOpenLicense = onOpenLicense
@@ -216,6 +219,8 @@ public struct FilterControlsSheet: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 12) {
+                    cameraExposureSliderRow
+
                     filterSliderRow(
                         title: "Độ sắc nét",
                         value: tencentBinding(for: \.sharpen),
@@ -360,6 +365,8 @@ public struct FilterControlsSheet: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 12) {
+                    cameraExposureSliderRow
+
                     filterSliderRow(
                         title: "Độ sáng",
                         value: binding(for: \.exposure),
@@ -443,6 +450,20 @@ public struct FilterControlsSheet: View {
             }
             .padding(.horizontal, 16)
         }
+    }
+
+    private var cameraExposureSliderRow: some View {
+        filterSliderRow(
+            title: "Sáng camera (EV)",
+            value: Binding<Double>(
+                get: { Double(streamManager.exposureBias) },
+                set: { newValue in
+                    streamManager.setExposureBias(Float(newValue))
+                }
+            ),
+            range: -1.0...1.5,
+            formattedValue: "\(signedDecimal(streamManager.exposureBias)) EV"
+        )
     }
 
     private func filterSliderRow(

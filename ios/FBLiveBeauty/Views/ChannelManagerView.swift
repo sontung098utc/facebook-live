@@ -283,7 +283,7 @@ private struct ChannelEditorSheet: View {
         _name = State(initialValue: existingProfile?.name ?? "")
         _channelType = State(initialValue: existingProfile?.channelType ?? .fanpage)
         _streamKey = State(initialValue: existingProfile?.streamKey ?? "")
-        _resolution = State(initialValue: existingProfile?.resolution ?? .hd720)
+        _resolution = State(initialValue: existingProfile?.resolution ?? .fhd1080)
         _rtmpURL = State(initialValue: existingProfile?.rtmpURL ?? Self.defaultFacebookRTMPS)
     }
 

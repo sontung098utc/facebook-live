@@ -5,10 +5,10 @@ import HaishinKit
 import os
 
 /// Real-time GPU beauty and color-grading VideoEffect for HaishinKit RTMPStream.
-/// - When Tencent Beauty AR (`TencentBeautyEngine.shared`) is licensed and active, routes camera
-///   `CVPixelBuffer` frames through Tencent's 3D AI beauty engine (`TEBeautyKit` / `XMagic`) at full
-///   native render resolution, then applies clarity/luminance sharpening (eliminating haziness),
-///   optional lighting/color grading, and SDR `[0.0, 1.0]` clamping (ZERO double-smoothing).
+/// - When Tencent Beauty AR (`TencentBeautyEngine.shared`) is licensed and active, converts camera
+///   frames to pooled `32BGRA`, processes them through Tencent's 3D AI beauty engine (`TEBeautyKit`),
+///   then applies TikTok-parity shadow/midtone lift, porcelain-rosy white balance, luminance sharpening
+///   (zero double-smoothing), and SDR `[0.0, 1.0]` clamping.
 /// - When Tencent license is not yet configured, gracefully falls back to the built-in 9-tap
 ///   Metal skin-smoothing + whitening + lighting filter.
 public final class BeautyVideoEffect: VideoEffect {
@@ -49,27 +49,10 @@ public final class BeautyVideoEffect: VideoEffect {
         var usedTencentAR = false
         var output = image
 
-        // 0. Tencent Beauty AR (TikTok-grade 3D beauty, face shaping, natural makeup) when active.
+        // 0. Tencent Beauty AR (TikTok-grade 3D beauty, face shaping, natural makeup) via pooled 32BGRA.
         if tencentEngine.isActiveForProcessing,
-           let sampleBuffer = info,
-           let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
-           let processedBuffer = tencentEngine.processPixelBuffer(pixelBuffer) {
-            var processedImage = CIImage(cvPixelBuffer: processedBuffer)
-            let targetExtent = image.extent
-            let srcExtent = processedImage.extent
-            if srcExtent.width > 0, srcExtent.height > 0,
-               (abs(srcExtent.width - targetExtent.width) > 0.5 || abs(srcExtent.height - targetExtent.height) > 0.5) {
-                let scaleX = targetExtent.width / srcExtent.width
-                let scaleY = targetExtent.height / srcExtent.height
-                processedImage = processedImage.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-            }
-            if abs(processedImage.extent.origin.x - targetExtent.origin.x) > 0.5
-                || abs(processedImage.extent.origin.y - targetExtent.origin.y) > 0.5 {
-                let dx = targetExtent.origin.x - processedImage.extent.origin.x
-                let dy = targetExtent.origin.y - processedImage.extent.origin.y
-                processedImage = processedImage.transformed(by: CGAffineTransform(translationX: dx, y: dy))
-            }
-            output = processedImage
+           let processed = tencentEngine.processCIImage(image, sampleBuffer: info) {
+            output = processed
             usedTencentAR = true
         }
 
@@ -80,36 +63,45 @@ public final class BeautyVideoEffect: VideoEffect {
 
         let originalExtent = output.extent
 
-        // 1. Exposure lift (Độ sáng)
-        if abs(current.exposure) > 0.001 {
-            // Keep exposure gentle when Tencent whitening is active so whites never look milky/hazy.
-            let effectiveEV = usedTencentAR ? (current.exposure * 0.65) : current.exposure
-            if abs(effectiveEV) > 0.001 {
-                output = output.applyingFilter(
-                    "CIExposureAdjust",
-                    parameters: [
-                        kCIInputEVKey: NSNumber(value: effectiveEV)
-                    ]
-                )
-            }
+        // 1. Natural shadow & midtone lift (matches TikTok Live's bright indoor look without blowing out highlights).
+        if !current.isIdentity || usedTencentAR {
+            output = output.applyingFilter(
+                "CIHighlightShadowAdjust",
+                parameters: [
+                    "inputShadowAmount": NSNumber(value: 0.35),
+                    "inputHighlightAmount": NSNumber(value: 0.92)
+                ]
+            )
         }
 
-        // 2. White balance / yellow dullness removal (Khử ám vàng / xỉn màu)
+        // 2. Exposure lift (Độ sáng)
+        if abs(current.exposure) > 0.001 {
+            output = output.applyingFilter(
+                "CIExposureAdjust",
+                parameters: [
+                    kCIInputEVKey: NSNumber(value: current.exposure)
+                ]
+            )
+        }
+
+        // 3. White balance / cool-rosy pastel tone (Khử ám vàng nâu, trắng hồng trong trẻo)
         if abs(current.warmth) > 0.001 {
-            let sourceTemp = CGFloat(6500.0 + current.warmth * 1200.0)
+            let sourceTemp = CGFloat(6500.0 + current.warmth * 1300.0)
+            // Slight negative source tint when cooling gently shifts indoor yellow-green toward clean rosy pastel.
+            let sourceTint: CGFloat = current.warmth < 0 ? CGFloat(current.warmth * 22.0) : 0.0
             output = output.applyingFilter(
                 "CITemperatureAndTint",
                 parameters: [
-                    "inputNeutral": CIVector(x: sourceTemp, y: 0.0),
+                    "inputNeutral": CIVector(x: sourceTemp, y: sourceTint),
                     "inputTargetNeutral": Self.targetNeutral6500
                 ]
             )
         }
 
-        // 3. Clarity / contrast (Trong trẻo)
+        // 4. Clarity / contrast (Trong trẻo)
         let (aiClarity, aiSharpen) = usedTencentAR ? tencentEngine.currentClarityAndSharpen : (0, 0)
         let clarityContrastBoost: Float = usedTencentAR ? (aiClarity / 100.0) * 0.12 : 0.0
-        let totalContrast = min(max(current.contrast + clarityContrastBoost, 0.8), 1.5)
+        let totalContrast = min(max(current.contrast + clarityContrastBoost, 0.8), 1.45)
         if abs(totalContrast - 1.0) > 0.001 {
             output = output.applyingFilter(
                 "CIColorControls",
@@ -119,7 +111,7 @@ public final class BeautyVideoEffect: VideoEffect {
             )
         }
 
-        // 4. Natural color vibrance (Tươi màu)
+        // 5. Natural color vibrance (Tươi màu)
         if abs(current.vibrance) > 0.001 {
             output = output.applyingFilter(
                 "CIVibrance",
@@ -129,11 +121,11 @@ public final class BeautyVideoEffect: VideoEffect {
             )
         }
 
-        // 5. Post-processing:
-        // - Tencent AR active: NEVER double-smooth; apply crisp luminance sharpening to keep eyes/hair/products sharp.
+        // 6. Post-processing:
+        // - Tencent AR active: NEVER double-smooth; apply crisp luminance sharpening for razor-sharp eyes/products.
         // - Tencent AR inactive: fall back to 9-tap Metal skin smoothing & whitening kernel.
         if usedTencentAR {
-            let sharpenAmount = Double(aiSharpen / 100.0) * 0.55 + Double(aiClarity / 100.0) * 0.25
+            let sharpenAmount = Double(aiSharpen / 100.0) * 0.60 + Double(aiClarity / 100.0) * 0.25
             if sharpenAmount > 0.01 {
                 output = output
                     .clampedToExtent()
@@ -141,7 +133,7 @@ public final class BeautyVideoEffect: VideoEffect {
                         "CISharpenLuminance",
                         parameters: [
                             kCIInputSharpnessKey: NSNumber(value: sharpenAmount),
-                            kCIInputRadiusKey: NSNumber(value: 1.2)
+                            kCIInputRadiusKey: NSNumber(value: 1.1)
                         ]
                     )
                     .cropped(to: originalExtent)
@@ -155,7 +147,7 @@ public final class BeautyVideoEffect: VideoEffect {
             )
         }
 
-        // 6. Strict SDR [0.0, 1.0] clamp so iPhone EDR/HDR values don't get crushed by H.264 8-bit encoder.
+        // 7. Strict SDR [0.0, 1.0] clamp so iPhone EDR/HDR values don't get crushed by H.264 8-bit encoder.
         return output.applyingFilter(
             "CIColorClamp",
             parameters: [
@@ -171,7 +163,6 @@ public final class BeautyVideoEffect: VideoEffect {
         smoothStrength: Float,
         whitenStrength: Float
     ) -> CIImage {
-        // Gentle shadow lift counters Facebook Live's darker Rec.709 H.264 transcoding.
         let shadowLift: Float = 0.09
 
         if let kernel = Self.skinSmoothingKernel {
@@ -197,14 +188,7 @@ public final class BeautyVideoEffect: VideoEffect {
         }
 
         // Graceful CoreImage fallback if the Metal CIKernel library is unavailable.
-        var fallback = image.applyingFilter(
-            "CIHighlightShadowAdjust",
-            parameters: [
-                "inputShadowAmount": NSNumber(value: 0.16 + Double(whitenStrength) * 0.20),
-                "inputHighlightAmount": NSNumber(value: 1.0)
-            ]
-        )
-
+        var fallback = image
         if smoothStrength > 0.001 {
             let noiseLevel = 0.02 + Double(smoothStrength) * 0.045
             let sharpness = max(0.25, 0.50 - Double(smoothStrength) * 0.15)

@@ -106,6 +106,7 @@ public struct LiveStudioView: View {
         .sheet(isPresented: $showFilterSheet) {
             FilterControlsSheet(
                 presetStore: presetStore,
+                streamManager: streamManager,
                 licenseStore: licenseStore,
                 tencentEngine: tencentEngine,
                 onOpenLicense: {

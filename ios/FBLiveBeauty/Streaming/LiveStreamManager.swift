@@ -20,6 +20,7 @@ public final class LiveStreamManager: ObservableObject {
     @Published public var state: StreamState = .idle
     @Published public var isFrontCamera: Bool = true
     @Published public var isMirrored: Bool = true
+    @Published public var exposureBias: Float = 0.6
     @Published public var liveDurationSeconds: Int = 0
     @Published public var currentBitrateKbps: Int = 0
     @Published public var thermalWarning: String? = nil
@@ -100,9 +101,15 @@ public final class LiveStreamManager: ObservableObject {
 
         configureAudioSession()
 
-        // Tắt Wide Color P3 để ép chuẩn sRGB/Rec.709 đồng nhất với Facebook Live.
+        // Tắt Wide Color P3 để ép chuẩn sRGB/Rec.709 đồng nhất với Facebook Live,
+        // đồng thời luôn quay cảm biến ở 1080p (fallback 720p nếu máy không hỗ trợ) để tránh sensor binning mờ.
         rtmpStream.configuration { session in
             session.automaticallyConfiguresCaptureDeviceForWideColor = false
+            if session.canSetSessionPreset(.hd1920x1080) {
+                session.sessionPreset = .hd1920x1080
+            } else if session.canSetSessionPreset(.hd1280x720) {
+                session.sessionPreset = .hd1280x720
+            }
         }
 
         // Bật chế độ offscreen để HaishinKit 1.9.1 chạy pipeline CoreImage VideoEffect (mặc định .passthrough sẽ bỏ qua filter).
@@ -111,16 +118,16 @@ public final class LiveStreamManager: ObservableObject {
         rtmpStream.videoMixerSettings = mixerSettings
 
         rtmpStream.screen.size = CGSize(
-            width: StreamResolution.hd720.width,
-            height: StreamResolution.hd720.height
+            width: StreamResolution.fhd1080.width,
+            height: StreamResolution.fhd1080.height
         )
         rtmpStream.screen.frameRate = 30
 
         rtmpStream.frameRate = 30
-        rtmpStream.sessionPreset = .hd1280x720
+        rtmpStream.sessionPreset = .hd1920x1080
         rtmpStream.videoOrientation = .portrait
 
-        applyCodecSettings(for: .hd720)
+        applyCodecSettings(for: .fhd1080)
 
         // Đăng ký BeautyVideoEffect trên luồng RTMPStream để cả preview và encoder H.264 đều nhận frame đã làm đẹp.
         _ = rtmpStream.registerVideoEffect(beautyEffect)
@@ -167,25 +174,31 @@ public final class LiveStreamManager: ObservableObject {
 
         rtmpStream.configuration { session in
             session.automaticallyConfiguresCaptureDeviceForWideColor = false
+            if session.canSetSessionPreset(.hd1920x1080) {
+                session.sessionPreset = .hd1920x1080
+            } else if session.canSetSessionPreset(.hd1280x720) {
+                session.sessionPreset = .hd1280x720
+            }
         }
         var mixerSettings = rtmpStream.videoMixerSettings
         mixerSettings.mode = .offscreen
         rtmpStream.videoMixerSettings = mixerSettings
 
+        // Luôn giữ offscreen render & camera input ở 1080x1920 sắc nét; encoder H.264 tự xuất 720p/1080p theo profile.
         rtmpStream.screen.size = CGSize(
-            width: profile.resolution.width,
-            height: profile.resolution.height
+            width: StreamResolution.fhd1080.width,
+            height: StreamResolution.fhd1080.height
         )
         rtmpStream.screen.frameRate = 30
         rtmpStream.screen.startRunning()
 
-        rtmpStream.sessionPreset = (profile.resolution == .fhd1080) ? .hd1920x1080 : .hd1280x720
+        rtmpStream.sessionPreset = .hd1920x1080
         rtmpStream.frameRate = 30
         rtmpStream.videoOrientation = .portrait
         applyCodecSettings(for: profile.resolution)
         applyMirrorSetting()
         if let device = currentCameraDevice {
-            Self.configureCaptureDeviceColorAndExposure(for: device)
+            Self.configureCaptureDeviceColorAndExposure(for: device, exposureBias: exposureBias)
         }
 
         liveDurationSeconds = 0
@@ -227,6 +240,14 @@ public final class LiveStreamManager: ObservableObject {
     public func toggleMirror() {
         isMirrored.toggle()
         applyMirrorSetting()
+    }
+
+    /// Điều chỉnh bù sáng phần cứng (EV) của cảm biến camera (-1.0 ... +1.5 EV).
+    public func setExposureBias(_ bias: Float) {
+        let clamped = max(-1.0, min(1.5, bias))
+        exposureBias = clamped
+        guard let device = currentCameraDevice else { return }
+        Self.applyExposureTargetBias(clamped, to: device)
     }
 
     /// Lấy nét & đo sáng tại điểm chạm (hỗ trợ cả toạ độ chuẩn hoá 0...1 hoặc toạ độ màn hình).
@@ -276,6 +297,12 @@ public final class LiveStreamManager: ObservableObject {
                     device.exposureMode = .continuousAutoExposure
                 }
             }
+
+            let clampedBias = max(
+                device.minExposureTargetBias,
+                min(device.maxExposureTargetBias, exposureBias)
+            )
+            device.setExposureTargetBias(clampedBias, completionHandler: nil)
         } catch {
             #if DEBUG
             print("[LiveStreamManager] Focus configuration failed: \(error.localizedDescription)")
@@ -327,6 +354,7 @@ public final class LiveStreamManager: ObservableObject {
         currentCameraDevice = device
 
         let mirrored = isMirrored
+        let targetBias = exposureBias
         rtmpStream.attachCamera(device) { videoUnit, error in
             if let error {
                 #if DEBUG
@@ -336,7 +364,10 @@ public final class LiveStreamManager: ObservableObject {
             }
             videoUnit?.isVideoMirrored = mirrored
             if let attachedDevice = device {
-                Self.configureCaptureDeviceColorAndExposure(for: attachedDevice)
+                Self.configureCaptureDeviceColorAndExposure(
+                    for: attachedDevice,
+                    exposureBias: targetBias
+                )
             }
         }
         rtmpStream.videoOrientation = .portrait
@@ -344,8 +375,11 @@ public final class LiveStreamManager: ObservableObject {
     }
 
     /// Cấu hình không gian màu sRGB (khắc phục lỗi lệch màu P3 -> tối/xỉn trên Facebook Live),
-    /// bật tự động nâng sáng thiếu sáng và lấy nét/đo sáng liên tục.
-    nonisolated private static func configureCaptureDeviceColorAndExposure(for device: AVCaptureDevice) {
+    /// bù sáng phần cứng EV (khắc phục mặt tối trong phòng), tự động nâng sáng thiếu sáng và lấy nét/đo sáng liên tục.
+    nonisolated private static func configureCaptureDeviceColorAndExposure(
+        for device: AVCaptureDevice,
+        exposureBias: Float
+    ) {
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
@@ -362,9 +396,34 @@ public final class LiveStreamManager: ObservableObject {
             if device.isLowLightBoostSupported {
                 device.automaticallyEnablesLowLightBoostWhenAvailable = true
             }
+            let clampedBias = max(
+                device.minExposureTargetBias,
+                min(device.maxExposureTargetBias, exposureBias)
+            )
+            device.setExposureTargetBias(clampedBias, completionHandler: nil)
         } catch {
             #if DEBUG
             print("[LiveStreamManager] Default camera config error: \(error.localizedDescription)")
+            #endif
+        }
+    }
+
+    nonisolated private static func applyExposureTargetBias(
+        _ bias: Float,
+        to device: AVCaptureDevice
+    ) {
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+
+            let clampedBias = max(
+                device.minExposureTargetBias,
+                min(device.maxExposureTargetBias, bias)
+            )
+            device.setExposureTargetBias(clampedBias, completionHandler: nil)
+        } catch {
+            #if DEBUG
+            print("[LiveStreamManager] Exposure bias update failed: \(error.localizedDescription)")
             #endif
         }
     }

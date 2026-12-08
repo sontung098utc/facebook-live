@@ -57,9 +57,9 @@ public enum StreamResolution: String, CaseIterable, Codable, Identifiable {
     public var bitrate: Int {
         switch self {
         case .hd720:
-            return 3_500_000
+            return 4_000_000
         case .fhd1080:
-            return 5_500_000
+            return 6_000_000
         }
     }
 }
@@ -81,7 +81,7 @@ public struct StreamProfile: Codable, Identifiable, Equatable {
         channelType: ChannelType = .fanpage,
         rtmpURL: String = StreamProfile.defaultFacebookRTMPURL,
         streamKey: String = "",
-        resolution: StreamResolution = .hd720
+        resolution: StreamResolution = .fhd1080
     ) {
         self.id = id
         self.name = name
