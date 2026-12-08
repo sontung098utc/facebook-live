@@ -20,7 +20,7 @@ public final class LiveStreamManager: ObservableObject {
     @Published public var state: StreamState = .idle
     @Published public var isFrontCamera: Bool = true
     @Published public var isMirrored: Bool = true
-    @Published public var exposureBias: Float = 0.6
+    @Published public var exposureBias: Float = 0.15
     @Published public var liveDurationSeconds: Int = 0
     @Published public var currentBitrateKbps: Int = 0
     @Published public var thermalWarning: String? = nil

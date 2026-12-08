@@ -47,30 +47,30 @@ public struct BeautySettings: Codable, Equatable, Sendable {
     public static let skinWhitenRange: ClosedRange<Float> = 0.0...1.0
     public static let lipTintRange: ClosedRange<Float> = 0.0...1.0
 
-    /// Exposure adjustment in EV (-1.0...1.5, default 0.65).
+    /// Exposure adjustment in EV (-1.0...1.5, default 0.15).
     public var exposure: Float
-    /// White balance warmth (-1.0...1.0, default -0.18; negative = cooler/rosy-pastel to remove yellow dullness, positive = warmer).
+    /// White balance warmth (-1.0...1.0, default -0.06; negative = cooler/rosy-pastel to remove yellow dullness, positive = warmer).
     public var warmth: Float
-    /// Contrast multiplier (0.8...1.4, default 1.05).
+    /// Contrast multiplier (0.8...1.4, default 1.03).
     public var contrast: Float
-    /// Vibrance adjustment (-0.5...1.0, default 0.24).
+    /// Vibrance adjustment (-0.5...1.0, default 0.12).
     public var vibrance: Float
-    /// Fallback Metal edge-preserving skin smoothing strength (0.0...1.0, default 0.45).
+    /// Fallback Metal edge-preserving skin smoothing strength (0.0...1.0, default 0.35).
     public var skinSmooth: Float
-    /// Fallback Metal skin-masked whitening strength (0.0...1.0, default 0.52).
+    /// Fallback Metal skin-masked whitening strength (0.0...1.0, default 0.35).
     public var skinWhiten: Float
-    /// Legacy lip tint parameter (disabled by default in V3/V4 in favor of Tencent Beauty AR).
+    /// Legacy lip tint parameter (disabled by default in V3/V4+ in favor of Tencent Beauty AR).
     public var lipTint: Float
     /// Legacy lipstick shade (retained for Codable compatibility).
     public var lipColor: LipColor
 
     public init(
-        exposure: Float = 0.65,
-        warmth: Float = -0.18,
-        contrast: Float = 1.05,
-        vibrance: Float = 0.24,
-        skinSmooth: Float = 0.45,
-        skinWhiten: Float = 0.52,
+        exposure: Float = 0.15,
+        warmth: Float = -0.06,
+        contrast: Float = 1.03,
+        vibrance: Float = 0.12,
+        skinSmooth: Float = 0.35,
+        skinWhiten: Float = 0.35,
         lipTint: Float = 0.0,
         lipColor: LipColor = .coralRed
     ) {
@@ -97,12 +97,12 @@ public struct BeautySettings: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.exposure = try container.decodeIfPresent(Float.self, forKey: .exposure) ?? 0.45
-        self.warmth = try container.decodeIfPresent(Float.self, forKey: .warmth) ?? -0.14
-        self.contrast = try container.decodeIfPresent(Float.self, forKey: .contrast) ?? 1.06
-        self.vibrance = try container.decodeIfPresent(Float.self, forKey: .vibrance) ?? 0.22
-        self.skinSmooth = try container.decodeIfPresent(Float.self, forKey: .skinSmooth) ?? 0.45
-        self.skinWhiten = try container.decodeIfPresent(Float.self, forKey: .skinWhiten) ?? 0.48
+        self.exposure = try container.decodeIfPresent(Float.self, forKey: .exposure) ?? 0.15
+        self.warmth = try container.decodeIfPresent(Float.self, forKey: .warmth) ?? -0.06
+        self.contrast = try container.decodeIfPresent(Float.self, forKey: .contrast) ?? 1.03
+        self.vibrance = try container.decodeIfPresent(Float.self, forKey: .vibrance) ?? 0.12
+        self.skinSmooth = try container.decodeIfPresent(Float.self, forKey: .skinSmooth) ?? 0.35
+        self.skinWhiten = try container.decodeIfPresent(Float.self, forKey: .skinWhiten) ?? 0.35
         self.lipTint = try container.decodeIfPresent(Float.self, forKey: .lipTint) ?? 0.0
         self.lipColor = try container.decodeIfPresent(LipColor.self, forKey: .lipColor) ?? .coralRed
     }
@@ -146,50 +146,50 @@ public struct BeautySettings: Codable, Equatable, Sendable {
         lipColor: .coralRed
     )
 
-    /// Tự nhiên: Clean indoor brightening, gentle cool-pastel balance, crisp detail.
+    /// Tự nhiên: Light brightening, gentle cool balance, crisp detail without overexposure.
     public static let natural = BeautySettings(
-        exposure: 0.30,
-        warmth: -0.08,
-        contrast: 1.04,
-        vibrance: 0.16,
-        skinSmooth: 0.30,
-        skinWhiten: 0.28,
+        exposure: 0.08,
+        warmth: -0.04,
+        contrast: 1.02,
+        vibrance: 0.08,
+        skinSmooth: 0.25,
+        skinWhiten: 0.22,
         lipTint: 0.0,
         lipColor: .dustyRose
     )
 
-    /// Sáng trong: TikTok-parity bright, porcelain-rosy tone with zero yellow-brown dullness.
+    /// Sáng trong: Balanced bright, clear, crisp look without blowing out highlights.
     public static let brightClear = BeautySettings(
-        exposure: 0.65,
-        warmth: -0.18,
-        contrast: 1.05,
-        vibrance: 0.24,
-        skinSmooth: 0.45,
-        skinWhiten: 0.52,
+        exposure: 0.15,
+        warmth: -0.06,
+        contrast: 1.03,
+        vibrance: 0.12,
+        skinSmooth: 0.35,
+        skinWhiten: 0.35,
         lipTint: 0.0,
         lipColor: .coralRed
     )
 
-    /// Hàn Quốc: Bright milky-pastel porcelain skin with silky smoothing.
+    /// Hàn Quốc: Clean milky-rosy tone with silky smoothing and preserved highlights.
     public static let korean = BeautySettings(
-        exposure: 0.72,
-        warmth: -0.24,
-        contrast: 1.04,
-        vibrance: 0.25,
-        skinSmooth: 0.58,
-        skinWhiten: 0.65,
+        exposure: 0.24,
+        warmth: -0.12,
+        contrast: 1.02,
+        vibrance: 0.14,
+        skinSmooth: 0.48,
+        skinWhiten: 0.45,
         lipTint: 0.0,
         lipColor: .rosePink
     )
 
-    /// Cứu sáng yếu: Strong dim-room lift, yellow-cast removal, clear whitening.
+    /// Cứu sáng yếu: Controlled dim-room lift without clipping faces to white.
     public static let lowLightRescue = BeautySettings(
-        exposure: 0.95,
-        warmth: -0.18,
-        contrast: 1.08,
-        vibrance: 0.26,
-        skinSmooth: 0.48,
-        skinWhiten: 0.55,
+        exposure: 0.45,
+        warmth: -0.08,
+        contrast: 1.05,
+        vibrance: 0.16,
+        skinSmooth: 0.40,
+        skinWhiten: 0.38,
         lipTint: 0.0,
         lipColor: .rubyRed
     )

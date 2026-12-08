@@ -26,11 +26,11 @@ public final class BeautyVideoEffect: VideoEffect {
     private static let sdrMinVector = CIVector(x: 0.0, y: 0.0, z: 0.0, w: 0.0)
     private static let sdrMaxVector = CIVector(x: 1.0, y: 1.0, z: 1.0, w: 1.0)
     private static let targetNeutral6500 = CIVector(x: 6500.0, y: 0.0)
-    private static let tonePoint0 = CIVector(x: 0.0, y: 0.0)
-    private static let tonePoint1 = CIVector(x: 0.25, y: 0.34)
-    private static let tonePoint2 = CIVector(x: 0.50, y: 0.61)
-    private static let tonePoint3 = CIVector(x: 0.75, y: 0.83)
-    private static let tonePoint4 = CIVector(x: 1.0, y: 1.0)
+    private static let fallbackTonePoint0 = CIVector(x: 0.0, y: 0.0)
+    private static let fallbackTonePoint1 = CIVector(x: 0.25, y: 0.29)
+    private static let fallbackTonePoint2 = CIVector(x: 0.50, y: 0.55)
+    private static let fallbackTonePoint3 = CIVector(x: 0.75, y: 0.79)
+    private static let fallbackTonePoint4 = CIVector(x: 1.0, y: 1.0)
 
     /// Thread-safe beauty settings snapshot read on the video processing queue and updated from the UI.
     public var settings: BeautySettings {
@@ -68,43 +68,45 @@ public final class BeautyVideoEffect: VideoEffect {
 
         let originalExtent = output.extent
 
-        // 1. Natural shadow & midtone lift (matches TikTok Live's bright indoor look without blowing out highlights).
-        if !current.isIdentity || usedTencentAR {
+        // 1. Moderate shadow/midtone lift ONLY on unlicensed fallback path.
+        // When Tencent Beauty AR is active, it already whitens/brightens skin on the face without blowing out highlights.
+        if !usedTencentAR && !current.isIdentity {
             output = output
                 .applyingFilter(
                     "CIHighlightShadowAdjust",
                     parameters: [
-                        "inputShadowAmount": NSNumber(value: 0.42),
-                        "inputHighlightAmount": NSNumber(value: 0.90)
+                        "inputShadowAmount": NSNumber(value: 0.20),
+                        "inputHighlightAmount": NSNumber(value: 0.95)
                     ]
                 )
                 .applyingFilter(
                     "CIToneCurve",
                     parameters: [
-                        "inputPoint0": Self.tonePoint0,
-                        "inputPoint1": Self.tonePoint1,
-                        "inputPoint2": Self.tonePoint2,
-                        "inputPoint3": Self.tonePoint3,
-                        "inputPoint4": Self.tonePoint4
+                        "inputPoint0": Self.fallbackTonePoint0,
+                        "inputPoint1": Self.fallbackTonePoint1,
+                        "inputPoint2": Self.fallbackTonePoint2,
+                        "inputPoint3": Self.fallbackTonePoint3,
+                        "inputPoint4": Self.fallbackTonePoint4
                     ]
                 )
         }
 
-        // 2. Exposure lift (Độ sáng)
-        if abs(current.exposure) > 0.001 {
+        // 2. Exposure lift (gentle when Tencent AR is active so highlights never clip to white)
+        let effectiveEV = usedTencentAR ? (current.exposure * 0.30) : current.exposure
+        if abs(effectiveEV) > 0.001 {
             output = output.applyingFilter(
                 "CIExposureAdjust",
                 parameters: [
-                    kCIInputEVKey: NSNumber(value: current.exposure)
+                    kCIInputEVKey: NSNumber(value: effectiveEV)
                 ]
             )
         }
 
-        // 3. White balance / cool-rosy pastel tone (Khử ám vàng nâu, trắng hồng trong trẻo)
+        // 3. Gentle cool-pastel white balance (Khử ám vàng nhẹ nhàng, không bệt màu)
         if abs(current.warmth) > 0.001 {
-            let sourceTemp = CGFloat(6500.0 + current.warmth * 1350.0)
-            // Slight negative source tint when cooling gently shifts indoor yellow-green toward clean rosy pastel.
-            let sourceTint: CGFloat = current.warmth < 0 ? CGFloat(current.warmth * 26.0) : 0.0
+            let tempScale: Float = usedTencentAR ? 350.0 : 900.0
+            let sourceTemp = CGFloat(6500.0 + current.warmth * tempScale)
+            let sourceTint: CGFloat = (usedTencentAR || current.warmth >= 0) ? 0.0 : CGFloat(current.warmth * 14.0)
             output = output.applyingFilter(
                 "CITemperatureAndTint",
                 parameters: [
@@ -116,8 +118,8 @@ public final class BeautyVideoEffect: VideoEffect {
 
         // 4. Clarity / contrast (Trong trẻo)
         let (aiClarity, aiSharpen) = usedTencentAR ? tencentEngine.currentClarityAndSharpen : (0, 0)
-        let clarityContrastBoost: Float = usedTencentAR ? (aiClarity / 100.0) * 0.12 : 0.0
-        let totalContrast = min(max(current.contrast + clarityContrastBoost, 0.8), 1.45)
+        let clarityContrastBoost: Float = usedTencentAR ? (aiClarity / 100.0) * 0.06 : 0.0
+        let totalContrast = min(max(current.contrast + clarityContrastBoost, 0.8), 1.35)
         if abs(totalContrast - 1.0) > 0.001 {
             output = output.applyingFilter(
                 "CIColorControls",
@@ -138,10 +140,10 @@ public final class BeautyVideoEffect: VideoEffect {
         }
 
         // 6. Post-processing:
-        // - Tencent AR active: NEVER double-smooth; apply crisp luminance sharpening for razor-sharp eyes/products.
+        // - Tencent AR active: light edge sharpening (max 0.28, radius 0.7) so eyes/products stay crisp without sharpening ISO grain.
         // - Tencent AR inactive: fall back to 9-tap Metal skin smoothing & whitening kernel.
         if usedTencentAR {
-            let sharpenAmount = Double(aiSharpen / 100.0) * 0.60 + Double(aiClarity / 100.0) * 0.25
+            let sharpenAmount = min(0.28, Double(aiSharpen / 100.0) * 0.22 + Double(aiClarity / 100.0) * 0.06)
             if sharpenAmount > 0.01 {
                 output = output
                     .clampedToExtent()
@@ -149,7 +151,7 @@ public final class BeautyVideoEffect: VideoEffect {
                         "CISharpenLuminance",
                         parameters: [
                             kCIInputSharpnessKey: NSNumber(value: sharpenAmount),
-                            kCIInputRadiusKey: NSNumber(value: 1.1)
+                            kCIInputRadiusKey: NSNumber(value: 0.7)
                         ]
                     )
                     .cropped(to: originalExtent)

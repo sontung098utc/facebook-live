@@ -39,16 +39,16 @@ public struct TencentBeautyParams: Codable, Equatable, Sendable {
     public var sharpen: Float
 
     public init(
-        smooth: Float = 50,
-        whiten: Float = 55,
-        ruddy: Float = 25,
-        slimFace: Float = 25,
-        bigEyes: Float = 15,
-        noseSlim: Float = 15,
-        lipstick: Float = 35,
-        blush: Float = 20,
-        clarity: Float = 55,
-        sharpen: Float = 50
+        smooth: Float = 35,
+        whiten: Float = 35,
+        ruddy: Float = 18,
+        slimFace: Float = 20,
+        bigEyes: Float = 12,
+        noseSlim: Float = 12,
+        lipstick: Float = 28,
+        blush: Float = 15,
+        clarity: Float = 35,
+        sharpen: Float = 30
     ) {
         self.smooth = smooth
         self.whiten = whiten
@@ -68,16 +68,16 @@ public struct TencentBeautyParams: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.smooth = try container.decodeIfPresent(Float.self, forKey: .smooth) ?? 50
-        self.whiten = try container.decodeIfPresent(Float.self, forKey: .whiten) ?? 55
-        self.ruddy = try container.decodeIfPresent(Float.self, forKey: .ruddy) ?? 25
-        self.slimFace = try container.decodeIfPresent(Float.self, forKey: .slimFace) ?? 25
-        self.bigEyes = try container.decodeIfPresent(Float.self, forKey: .bigEyes) ?? 15
-        self.noseSlim = try container.decodeIfPresent(Float.self, forKey: .noseSlim) ?? 15
-        self.lipstick = try container.decodeIfPresent(Float.self, forKey: .lipstick) ?? 35
-        self.blush = try container.decodeIfPresent(Float.self, forKey: .blush) ?? 20
-        self.clarity = try container.decodeIfPresent(Float.self, forKey: .clarity) ?? 55
-        self.sharpen = try container.decodeIfPresent(Float.self, forKey: .sharpen) ?? 50
+        self.smooth = try container.decodeIfPresent(Float.self, forKey: .smooth) ?? 35
+        self.whiten = try container.decodeIfPresent(Float.self, forKey: .whiten) ?? 35
+        self.ruddy = try container.decodeIfPresent(Float.self, forKey: .ruddy) ?? 18
+        self.slimFace = try container.decodeIfPresent(Float.self, forKey: .slimFace) ?? 20
+        self.bigEyes = try container.decodeIfPresent(Float.self, forKey: .bigEyes) ?? 12
+        self.noseSlim = try container.decodeIfPresent(Float.self, forKey: .noseSlim) ?? 12
+        self.lipstick = try container.decodeIfPresent(Float.self, forKey: .lipstick) ?? 28
+        self.blush = try container.decodeIfPresent(Float.self, forKey: .blush) ?? 15
+        self.clarity = try container.decodeIfPresent(Float.self, forKey: .clarity) ?? 35
+        self.sharpen = try container.decodeIfPresent(Float.self, forKey: .sharpen) ?? 30
     }
 
     public var clamped: TencentBeautyParams {
@@ -133,7 +133,7 @@ public struct TencentBeautyParams: Codable, Equatable, Sendable {
 public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
     public static let shared = TencentBeautyEngine()
 
-    private static let paramsStorageKey = "com.internal.fblivebeauty.tencent.beautyParams.v4"
+    private static let paramsStorageKey = "com.internal.fblivebeauty.tencent.beautyParams.v6"
     private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     /// Single cached GPU-backed `CIContext` with intermediate caching disabled for multi-hour zero-leak streaming.
@@ -550,13 +550,11 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
     private func applyParams(_ value: TencentBeautyParams, to kit: TEBeautyKit) {
         let lipstickPath = Self.beautyAssetPath("images/beauty/lips_shanhuju.png")
         let blushPath = Self.beautyAssetPath("images/beauty/saihong_peach.png")
-        let skinHighlightValue = min(value.whiten * 0.55, 45.0)
 
         let items: [(String, Float, String?)] = [
             (BEAUTY_SMOOTH, value.smooth, nil),
             (BEAUTY_WHITEN, value.whiten, nil),
             (BEAUTY_ROSY, value.ruddy, nil),
-            (BEAUTY_SKIN_HIGHLIGHT, skinHighlightValue, nil),
             (BEAUTY_FACE_NATURE, value.slimFace, nil),
             (BEAUTY_ENLARGE_EYE, value.bigEyes, nil),
             (BEAUTY_NOSE_THIN, value.noseSlim, nil),
