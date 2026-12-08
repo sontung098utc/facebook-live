@@ -47,17 +47,17 @@ public struct BeautySettings: Codable, Equatable, Sendable {
     public static let skinWhitenRange: ClosedRange<Float> = 0.0...1.0
     public static let lipTintRange: ClosedRange<Float> = 0.0...1.0
 
-    /// Exposure adjustment in EV (-1.0...1.5, default 0.45).
+    /// Exposure adjustment in EV (-1.0...1.5, default 0.65).
     public var exposure: Float
-    /// White balance warmth (-1.0...1.0, default -0.14; negative = cooler/rosy-pastel to remove yellow dullness, positive = warmer).
+    /// White balance warmth (-1.0...1.0, default -0.18; negative = cooler/rosy-pastel to remove yellow dullness, positive = warmer).
     public var warmth: Float
-    /// Contrast multiplier (0.8...1.4, default 1.06).
+    /// Contrast multiplier (0.8...1.4, default 1.05).
     public var contrast: Float
-    /// Vibrance adjustment (-0.5...1.0, default 0.22).
+    /// Vibrance adjustment (-0.5...1.0, default 0.24).
     public var vibrance: Float
     /// Fallback Metal edge-preserving skin smoothing strength (0.0...1.0, default 0.45).
     public var skinSmooth: Float
-    /// Fallback Metal skin-masked whitening strength (0.0...1.0, default 0.48).
+    /// Fallback Metal skin-masked whitening strength (0.0...1.0, default 0.52).
     public var skinWhiten: Float
     /// Legacy lip tint parameter (disabled by default in V3/V4 in favor of Tencent Beauty AR).
     public var lipTint: Float
@@ -65,12 +65,12 @@ public struct BeautySettings: Codable, Equatable, Sendable {
     public var lipColor: LipColor
 
     public init(
-        exposure: Float = 0.45,
-        warmth: Float = -0.14,
-        contrast: Float = 1.06,
-        vibrance: Float = 0.22,
+        exposure: Float = 0.65,
+        warmth: Float = -0.18,
+        contrast: Float = 1.05,
+        vibrance: Float = 0.24,
         skinSmooth: Float = 0.45,
-        skinWhiten: Float = 0.48,
+        skinWhiten: Float = 0.52,
         lipTint: Float = 0.0,
         lipColor: LipColor = .coralRed
     ) {
@@ -160,36 +160,36 @@ public struct BeautySettings: Codable, Equatable, Sendable {
 
     /// Sáng trong: TikTok-parity bright, porcelain-rosy tone with zero yellow-brown dullness.
     public static let brightClear = BeautySettings(
-        exposure: 0.45,
-        warmth: -0.14,
-        contrast: 1.06,
-        vibrance: 0.22,
+        exposure: 0.65,
+        warmth: -0.18,
+        contrast: 1.05,
+        vibrance: 0.24,
         skinSmooth: 0.45,
-        skinWhiten: 0.48,
+        skinWhiten: 0.52,
         lipTint: 0.0,
         lipColor: .coralRed
     )
 
     /// Hàn Quốc: Bright milky-pastel porcelain skin with silky smoothing.
     public static let korean = BeautySettings(
-        exposure: 0.55,
-        warmth: -0.22,
-        contrast: 1.05,
-        vibrance: 0.24,
+        exposure: 0.72,
+        warmth: -0.24,
+        contrast: 1.04,
+        vibrance: 0.25,
         skinSmooth: 0.58,
-        skinWhiten: 0.62,
+        skinWhiten: 0.65,
         lipTint: 0.0,
         lipColor: .rosePink
     )
 
     /// Cứu sáng yếu: Strong dim-room lift, yellow-cast removal, clear whitening.
     public static let lowLightRescue = BeautySettings(
-        exposure: 0.85,
-        warmth: -0.15,
-        contrast: 1.10,
-        vibrance: 0.25,
+        exposure: 0.95,
+        warmth: -0.18,
+        contrast: 1.08,
+        vibrance: 0.26,
         skinSmooth: 0.48,
-        skinWhiten: 0.50,
+        skinWhiten: 0.55,
         lipTint: 0.0,
         lipColor: .rubyRed
     )

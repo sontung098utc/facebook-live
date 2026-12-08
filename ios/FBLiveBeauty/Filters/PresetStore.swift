@@ -4,7 +4,7 @@ import Foundation
 /// Observable store managing active beauty filter settings and UserDefaults persistence.
 @MainActor
 public final class PresetStore: ObservableObject {
-    private static let defaultSettingsKey = "com.internal.fblivebeauty.defaultBeautySettings"
+    private static let defaultSettingsKey = "com.internal.fblivebeauty.defaultBeautySettings.v5"
     private let userDefaults: UserDefaults
     private var isApplyingPreset = false
 

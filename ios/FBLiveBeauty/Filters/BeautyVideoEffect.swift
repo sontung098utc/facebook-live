@@ -26,6 +26,11 @@ public final class BeautyVideoEffect: VideoEffect {
     private static let sdrMinVector = CIVector(x: 0.0, y: 0.0, z: 0.0, w: 0.0)
     private static let sdrMaxVector = CIVector(x: 1.0, y: 1.0, z: 1.0, w: 1.0)
     private static let targetNeutral6500 = CIVector(x: 6500.0, y: 0.0)
+    private static let tonePoint0 = CIVector(x: 0.0, y: 0.0)
+    private static let tonePoint1 = CIVector(x: 0.25, y: 0.34)
+    private static let tonePoint2 = CIVector(x: 0.50, y: 0.61)
+    private static let tonePoint3 = CIVector(x: 0.75, y: 0.83)
+    private static let tonePoint4 = CIVector(x: 1.0, y: 1.0)
 
     /// Thread-safe beauty settings snapshot read on the video processing queue and updated from the UI.
     public var settings: BeautySettings {
@@ -65,13 +70,24 @@ public final class BeautyVideoEffect: VideoEffect {
 
         // 1. Natural shadow & midtone lift (matches TikTok Live's bright indoor look without blowing out highlights).
         if !current.isIdentity || usedTencentAR {
-            output = output.applyingFilter(
-                "CIHighlightShadowAdjust",
-                parameters: [
-                    "inputShadowAmount": NSNumber(value: 0.35),
-                    "inputHighlightAmount": NSNumber(value: 0.92)
-                ]
-            )
+            output = output
+                .applyingFilter(
+                    "CIHighlightShadowAdjust",
+                    parameters: [
+                        "inputShadowAmount": NSNumber(value: 0.42),
+                        "inputHighlightAmount": NSNumber(value: 0.90)
+                    ]
+                )
+                .applyingFilter(
+                    "CIToneCurve",
+                    parameters: [
+                        "inputPoint0": Self.tonePoint0,
+                        "inputPoint1": Self.tonePoint1,
+                        "inputPoint2": Self.tonePoint2,
+                        "inputPoint3": Self.tonePoint3,
+                        "inputPoint4": Self.tonePoint4
+                    ]
+                )
         }
 
         // 2. Exposure lift (Độ sáng)
@@ -86,9 +102,9 @@ public final class BeautyVideoEffect: VideoEffect {
 
         // 3. White balance / cool-rosy pastel tone (Khử ám vàng nâu, trắng hồng trong trẻo)
         if abs(current.warmth) > 0.001 {
-            let sourceTemp = CGFloat(6500.0 + current.warmth * 1300.0)
+            let sourceTemp = CGFloat(6500.0 + current.warmth * 1350.0)
             // Slight negative source tint when cooling gently shifts indoor yellow-green toward clean rosy pastel.
-            let sourceTint: CGFloat = current.warmth < 0 ? CGFloat(current.warmth * 22.0) : 0.0
+            let sourceTint: CGFloat = current.warmth < 0 ? CGFloat(current.warmth * 26.0) : 0.0
             output = output.applyingFilter(
                 "CITemperatureAndTint",
                 parameters: [

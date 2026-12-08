@@ -154,6 +154,7 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
         var isReady: Bool = false
         var isEnabled: Bool = false
         var lastRenderSize: CGSize = .zero
+        var lastDebugStatus: String = "Chưa khởi tạo"
         var latestParams: TencentBeautyParams
         #if canImport(TEBeautyKit)
         var beautyKit: TEBeautyKit?
@@ -171,6 +172,7 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
     private let userDefaults: UserDefaults
 
     @Published public private(set) var isReady: Bool = false
+    @Published public private(set) var debugStatus: String = "Chưa khởi tạo"
     @Published public var params: TencentBeautyParams {
         didSet {
             let clamped = params.clamped
@@ -244,8 +246,10 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
         let proMode = EffectMode(rawValue: 1) ?? EffectMode(rawValue: 0)!
         TEBeautyKit.createXMagic(proMode) { [weak self] beautyKit in
             guard let self else { return }
-            guard let beautyKit else {
+            guard let beautyKit, beautyKit.xmagicApi != nil else {
+                let errCode = XMagic.getInitErrorCode()
                 self.stateLock.withLock { $0.isInitializing = false }
+                self.updateDebugStatus("Lỗi khởi tạo XMagic (\(errCode))")
                 return
             }
 
@@ -258,7 +262,8 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
                 return state.latestParams
             }
 
-            self.applyParamsToKit(currentParams)
+            self.applyParams(currentParams, to: beautyKit)
+            self.updateDebugStatus("Đã sẵn sàng (chờ frame)")
 
             Task { @MainActor [weak self] in
                 self?.isReady = true
@@ -460,7 +465,14 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
             with: originTopLeft,
             with: rotation0
         )
-        return output?.pixelData?.data
+        if let processed = output?.pixelData?.data {
+            updateDebugStatus("Đang xử lý Beauty AI (\(width)x\(height))")
+            return processed
+        } else {
+            let errCode = kit.xmagicApi?.getLatestProcessError() ?? -1
+            updateDebugStatus("processPixelData nil (err \(errCode))")
+            return nil
+        }
     }
     #endif
 
@@ -518,26 +530,64 @@ public final class TencentBeautyEngine: ObservableObject, @unchecked Sendable {
     }
 
     #if canImport(TEBeautyKit)
+    private static func beautyAssetPath(_ relativeSubpath: String) -> String? {
+        if let bundlePath = Bundle.main.path(forResource: "LightCore", ofType: "bundle") {
+            let full = (bundlePath as NSString).appendingPathComponent(relativeSubpath)
+            if FileManager.default.fileExists(atPath: full) {
+                return full
+            }
+        }
+        let kitBundle = Bundle(for: TEBeautyKit.self)
+        if let bundlePath = kitBundle.path(forResource: "LightCore", ofType: "bundle") {
+            let full = (bundlePath as NSString).appendingPathComponent(relativeSubpath)
+            if FileManager.default.fileExists(atPath: full) {
+                return full
+            }
+        }
+        return nil
+    }
+
     private func applyParams(_ value: TencentBeautyParams, to kit: TEBeautyKit) {
-        let items: [(String, Float)] = [
-            (BEAUTY_SMOOTH, value.smooth),
-            (BEAUTY_WHITEN, value.whiten),
-            ("beauty.ruddy", value.ruddy),
-            ("basicV7.natureFace", value.slimFace),
-            ("basicV7.enlargeEye", value.bigEyes),
-            ("basicV7.thinNose", value.noseSlim),
-            (BEAUTY_MOUTH_LIPSTICK, value.lipstick),
-            (BEAUTY_FACE_RED_CHEEK, value.blush),
-            ("smooth.sharpen", value.sharpen)
+        let lipstickPath = Self.beautyAssetPath("images/beauty/lips_shanhuju.png")
+        let blushPath = Self.beautyAssetPath("images/beauty/saihong_peach.png")
+        let skinHighlightValue = min(value.whiten * 0.55, 45.0)
+
+        let items: [(String, Float, String?)] = [
+            (BEAUTY_SMOOTH, value.smooth, nil),
+            (BEAUTY_WHITEN, value.whiten, nil),
+            (BEAUTY_ROSY, value.ruddy, nil),
+            (BEAUTY_SKIN_HIGHLIGHT, skinHighlightValue, nil),
+            (BEAUTY_FACE_NATURE, value.slimFace, nil),
+            (BEAUTY_ENLARGE_EYE, value.bigEyes, nil),
+            (BEAUTY_NOSE_THIN, value.noseSlim, nil),
+            (BEAUTY_MOUTH_LIPSTICK, value.lipstick, lipstickPath),
+            (BEAUTY_FACE_RED_CHEEK, value.blush, blushPath),
+            (BEAUTY_CLEAR, value.clarity, nil),
+            (BEAUTY_SHAPE, value.sharpen, nil)
         ]
 
-        let sdkParams: [TESDKParam] = items.map { name, amount in
+        let sdkParams: [TESDKParam] = items.map { name, amount, resPath in
             let param = TESDKParam()
             param.effectName = name
             param.effectValue = Int32(amount.rounded())
+            if let resPath {
+                param.resourcePath = resPath
+            }
             return param
         }
         kit.setEffectList(sdkParams)
     }
     #endif
+
+    private func updateDebugStatus(_ status: String) {
+        let changed = stateLock.withLock { state -> Bool in
+            guard state.lastDebugStatus != status else { return false }
+            state.lastDebugStatus = status
+            return true
+        }
+        guard changed else { return }
+        Task { @MainActor [weak self] in
+            self?.debugStatus = status
+        }
+    }
 }
