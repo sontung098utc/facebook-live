@@ -5,6 +5,7 @@ public struct LiveStudioView: View {
     @StateObject private var streamManager = LiveStreamManager()
     @StateObject private var presetStore = PresetStore()
     @StateObject private var profileStore = ProfileStore()
+    @StateObject private var fbService = FacebookLiveService()
     @ObservedObject private var licenseStore = TencentLicenseStore.shared
     @ObservedObject private var tencentEngine = TencentBeautyEngine.shared
 
@@ -13,6 +14,8 @@ public struct LiveStudioView: View {
     @State private var showLicenseSheet = false
     @State private var showMissingProfileAlert = false
     @State private var showStopConfirmAlert = false
+    @State private var isCreatingFacebookLive = false
+    @State private var fbLiveErrorMessage: String?
 
     @State private var focusPoint: CGPoint?
     @State private var focusOpacity: Double = 0
@@ -137,7 +140,7 @@ public struct LiveStudioView: View {
             )
         }
         .sheet(isPresented: $showChannelSheet) {
-            ChannelManagerView(profileStore: profileStore)
+            ChannelManagerView(profileStore: profileStore, fbService: fbService)
         }
         .sheet(isPresented: $showLicenseSheet) {
             TencentLicenseSheet(licenseStore: licenseStore)
@@ -148,12 +151,29 @@ public struct LiveStudioView: View {
             }
             Button("Để sau", role: .cancel) {}
         } message: {
-            Text("Vui lòng chọn hoặc thêm kênh Facebook có Stream Key hợp lệ trước khi bắt đầu phát trực tiếp.")
+            Text("Vui lòng đăng nhập Facebook hoặc thêm kênh có Stream Key hợp lệ trước khi bắt đầu phát trực tiếp.")
+        }
+        .alert("Không thể tạo phiên Live", isPresented: Binding(
+            get: { fbLiveErrorMessage != nil },
+            set: { if !$0 { fbLiveErrorMessage = nil } }
+        )) {
+            Button("Mở cài đặt kênh") {
+                fbLiveErrorMessage = nil
+                showChannelSheet = true
+            }
+            Button("Đóng", role: .cancel) {
+                fbLiveErrorMessage = nil
+            }
+        } message: {
+            Text(fbLiveErrorMessage ?? "")
         }
         .alert("Kết thúc phát trực tiếp?", isPresented: $showStopConfirmAlert) {
             Button("Dừng Live", role: .destructive) {
                 triggerImpact(.medium)
                 streamManager.stopStream()
+                Task {
+                    await fbService.endActiveLiveVideo()
+                }
             }
             Button("Tiếp tục phát", role: .cancel) {}
         } message: {
@@ -258,24 +278,55 @@ public struct LiveStudioView: View {
             HStack(spacing: 8) {
                 Image(systemName: channelIconName)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(hasValidSelectedProfile ? .blue : .orange)
+                    .foregroundColor(
+                        hasValidSelectedProfile
+                            ? Color(red: 0.22, green: 0.58, blue: 1.0)
+                            : .orange
+                    )
                     .frame(width: 26, height: 26)
                     .background(Color.white.opacity(0.14))
                     .clipShape(Circle())
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(profileStore.selectedProfile?.name ?? "Chọn kênh Facebook")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
+                    if fbService.isLoggedIn {
+                        if let target = fbService.selectedTarget {
+                            Text(target.name)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
 
-                    if let profile = profileStore.selectedProfile {
+                            Text("\(target.isPage ? "Fanpage" : "Nick cá nhân") • \(shortResolutionLabel(fbService.resolution))")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(.white.opacity(0.78))
+                                .lineLimit(1)
+                        } else {
+                            Text("Chọn Fanpage / Nick")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+
+                            Text("Đã đăng nhập Facebook")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(.orange.opacity(0.95))
+                                .lineLimit(1)
+                        }
+                    } else if let profile = profileStore.selectedProfile {
+                        Text(profile.name)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+
                         Text("\(profile.channelType.displayName) • \(shortResolutionLabel(profile.resolution))")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(.white.opacity(0.78))
                             .lineLimit(1)
                     } else {
-                        Text("Nhấn để thêm Stream Key")
+                        Text("Đăng nhập Facebook")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+
+                        Text("Chọn kênh hoặc Stream Key")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(.orange.opacity(0.95))
                             .lineLimit(1)
@@ -519,13 +570,7 @@ public struct LiveStudioView: View {
                         .stroke(Color.white, lineWidth: 4)
                         .frame(width: 76, height: 76)
 
-                    switch streamManager.state {
-                    case .live:
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.red)
-                            .frame(width: 30, height: 30)
-
-                    case .connecting, .reconnecting:
+                    if isCreatingFacebookLive {
                         Circle()
                             .fill(Color.red.opacity(0.85))
                             .frame(width: 62, height: 62)
@@ -533,11 +578,27 @@ public struct LiveStudioView: View {
                                 ProgressView()
                                     .progressViewStyle(CircularProgressViewStyle(tint: .white))
                             )
+                    } else {
+                        switch streamManager.state {
+                        case .live:
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.red)
+                                .frame(width: 30, height: 30)
 
-                    case .idle, .error:
-                        Circle()
-                            .fill(Color.red)
-                            .frame(width: 62, height: 62)
+                        case .connecting, .reconnecting:
+                            Circle()
+                                .fill(Color.red.opacity(0.85))
+                                .frame(width: 62, height: 62)
+                                .overlay(
+                                    ProgressView()
+                                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                )
+
+                        case .idle, .error:
+                            Circle()
+                                .fill(Color.red)
+                                .frame(width: 62, height: 62)
+                        }
                     }
                 }
             }
@@ -588,6 +649,9 @@ public struct LiveStudioView: View {
     // MARK: - Actions & Helpers
 
     private var isStreamActiveOrConnecting: Bool {
+        if isCreatingFacebookLive {
+            return true
+        }
         switch streamManager.state {
         case .connecting, .live, .reconnecting:
             return true
@@ -597,11 +661,17 @@ public struct LiveStudioView: View {
     }
 
     private var hasValidSelectedProfile: Bool {
+        if fbService.isLoggedIn {
+            return fbService.selectedTarget != nil
+        }
         guard let profile = profileStore.selectedProfile else { return false }
         return !profile.streamKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var channelIconName: String {
+        if fbService.isLoggedIn, let target = fbService.selectedTarget {
+            return target.isPage ? "flag.fill" : "person.fill"
+        }
         guard let type = profileStore.selectedProfile?.channelType else {
             return "antenna.radiowaves.left.and.right"
         }
@@ -614,6 +684,9 @@ public struct LiveStudioView: View {
     }
 
     private var liveButtonTitle: String {
+        if isCreatingFacebookLive {
+            return "Đang tạo Live"
+        }
         switch streamManager.state {
         case .idle, .error:
             return "Phát Live"
@@ -627,13 +700,41 @@ public struct LiveStudioView: View {
     }
 
     private func handleLiveButtonTap() {
+        guard !isCreatingFacebookLive else { return }
+
         switch streamManager.state {
         case .live:
             showStopConfirmAlert = true
         case .connecting, .reconnecting:
             triggerImpact(.medium)
             streamManager.stopStream()
+            Task {
+                await fbService.endActiveLiveVideo()
+            }
         case .idle, .error:
+            if fbService.isLoggedIn, let target = fbService.selectedTarget {
+                triggerImpact(.heavy)
+                isCreatingFacebookLive = true
+                Task { @MainActor in
+                    defer { isCreatingFacebookLive = false }
+                    do {
+                        let live = try await fbService.createLiveVideo()
+                        let profile = StreamProfile(
+                            name: target.name,
+                            channelType: target.isPage ? .fanpage : .personal,
+                            rtmpURL: live.rtmpURL,
+                            streamKey: live.streamKey,
+                            resolution: fbService.resolution
+                        )
+                        streamManager.startStream(profile: profile)
+                    } catch {
+                        triggerNotification(.error)
+                        fbLiveErrorMessage = error.localizedDescription
+                    }
+                }
+                return
+            }
+
             guard let profile = profileStore.selectedProfile,
                   !profile.streamKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 triggerNotification(.warning)

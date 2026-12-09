@@ -1,10 +1,36 @@
-# FBLiveBeauty
+# ADDP Live (FBLiveBeauty)
 
-Ứng dụng iPhone (iOS 16+) nội bộ chuyên dụng để phát **Facebook Live** lên **Fanpage** và **Nick cá nhân**, tích hợp **Tencent Beauty AR SDK (S1-07 + TEBeautyKit)** cho hiệu ứng làm đẹp 3D chuẩn TikTok (mịn da, trắng hồng, bóp mặt V-line, to mắt, nâng mũi, son môi & má hồng tự nhiên) cùng giao thức RTMPS ổn định qua HaishinKit.
+Ứng dụng iPhone (iOS 16+) nội bộ chuyên dụng để phát **Facebook Live** lên **Fanpage** và **Nick cá nhân**, tích hợp **Tencent Beauty AR SDK (S1-07 + TEBeautyKit)** cho hiệu ứng làm đẹp 3D chuẩn TikTok (mịn da, trắng hồng, bóp mặt V-line, to mắt, nâng mũi, son môi & má hồng tự nhiên), **Smart Mirror Split** (xem trước lật gương tự nhiên, phát lên Facebook luôn đúng chiều chữ sản phẩm), và **Đăng nhập Facebook trực tiếp 1 chạm**.
 
 ---
 
-## 1. Hướng dẫn kích hoạt Tencent Beauty AR S1-07 (Dùng thử miễn phí 14 ngày, gia hạn lên 28 ngày)
+## 1. Hướng dẫn Đăng nhập Facebook trực tiếp (Live 1 chạm không cần copy Stream Key)
+
+**ADDP Live** hỗ trợ đăng nhập trực tiếp tài khoản Facebook qua OAuth + Graph API để tự động lấy danh sách Fanpage/Nick cá nhân và tạo phiên Live 1 chạm ngay trong app.
+
+### 4 bước tạo Meta Developer App ID miễn phí (không cần chờ Meta App Review)
+
+1. **Tạo ứng dụng miễn phí trên Meta for Developers:**
+   - Truy cập **https://developers.facebook.com/apps/** → nhấn **Tạo ứng dụng (Create App)**.
+   - Chọn loại ứng dụng **Khác (Other) → Kinh doanh (Business)** (hoặc **Người tiêu dùng / Consumer**), đặt tên ví dụ `ADDP Live Internal` và hoàn tất tạo App.
+   - Sao chép **App ID (ID ứng dụng)** ở thanh trên cùng.
+2. **Bật sản phẩm Facebook Login & thêm OAuth Redirect URI:**
+   - Trong bảng điều khiển ứng dụng, thêm sản phẩm **Facebook Login** (hoặc **Facebook Login for Business**).
+   - Vào **Facebook Login → Cài đặt (Settings)** → mục **Valid OAuth Redirect URIs**, dán chính xác:
+     `addplive://fb-auth`
+   - Nhấn **Lưu thay đổi (Save Changes)**.
+3. **Thêm nhân sự livestream vào Vai trò trong ứng dụng (App Roles → Testers):**
+   - Vào **Vai trò trong ứng dụng (App Roles) → Vai trò (Roles) → Thêm người (Add People) → Người thử nghiệm (Testers)**.
+   - Nhập tài khoản Facebook của các nhân sự livestream nội bộ (và bảo họ chấp nhận lời mời tại `developers.facebook.com/requests`).
+   - *(Lợi ích: Chế độ Development + Testers cho phép toàn bộ nhân sự nội bộ live 1 chạm lên Fanpage và Nick cá nhân ngay lập tức mà **không cần chờ Meta App Review**!)*
+4. **Đăng nhập trong app ADDP Live:**
+   - Mở **ADDP Live** → chạm nút chọn kênh ở góc trên → tab **Đăng nhập Facebook** → dán **Facebook App ID** → nhấn **Đăng nhập bằng Facebook**.
+   - Chọn **Fanpage** hoặc **Nick cá nhân**, nhập tiêu đề/mô tả và nhấn nút đỏ **Phát Live**!
+   - *(Ngoài ra app vẫn giữ sẵn tab **Stream Key thủ công** và tùy chọn dán Access Token từ Graph API Explorer để dự phòng bất cứ lúc nào.)*
+
+---
+
+## 2. Hướng dẫn kích hoạt Tencent Beauty AR S1-07 (Dùng thử miễn phí 14 ngày, gia hạn lên 28 ngày)
 
 Ứng dụng cho phép nhập trực tiếp **License URL** và **License Key** ngay trên iPhone — bạn **không cần build lại file `.ipa`** mỗi lần gia hạn dùng thử hoặc nâng cấp gói trả phí.
 

@@ -2,7 +2,24 @@ import SwiftUI
 import UIKit
 
 public struct ChannelManagerView: View {
+    private enum ConnectionTab: String, CaseIterable, Identifiable {
+        case facebookLogin
+        case manualKey
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .facebookLogin:
+                return "Đăng nhập Facebook"
+            case .manualKey:
+                return "Stream Key thủ công"
+            }
+        }
+    }
+
     @ObservedObject private var profileStore: ProfileStore
+    @ObservedObject private var fbService: FacebookLiveService
     @Environment(\.dismiss) private var dismiss
 
     private enum EditorMode: Identifiable {
@@ -19,20 +36,37 @@ public struct ChannelManagerView: View {
         }
     }
 
+    @State private var selectedTab: ConnectionTab = .facebookLogin
     @State private var editorMode: EditorMode?
     @State private var isGuideExpanded = false
 
-    public init(profileStore: ProfileStore) {
+    public init(profileStore: ProfileStore, fbService: FacebookLiveService) {
         self.profileStore = profileStore
+        self.fbService = fbService
     }
 
     public var body: some View {
         NavigationStack {
-            List {
-                channelsSection
-                streamKeyGuideSection
+            VStack(spacing: 0) {
+                Picker("Phương thức kết nối", selection: $selectedTab) {
+                    ForEach(ConnectionTab.allCases) { tab in
+                        Text(tab.title).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+
+                if selectedTab == .facebookLogin {
+                    FacebookLoginView(fbService: fbService)
+                } else {
+                    List {
+                        channelsSection
+                        streamKeyGuideSection
+                    }
+                    .listStyle(.insetGrouped)
+                }
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("Kênh Facebook Live")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -41,11 +75,13 @@ public struct ChannelManagerView: View {
                         dismiss()
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        editorMode = .add
-                    } label: {
-                        Label("Thêm kênh", systemImage: "plus")
+                if selectedTab == .manualKey {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            editorMode = .add
+                        } label: {
+                            Label("Thêm kênh", systemImage: "plus")
+                        }
                     }
                 }
             }
