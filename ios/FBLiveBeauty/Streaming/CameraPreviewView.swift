@@ -3,16 +3,19 @@ import HaishinKit
 import SwiftUI
 import UIKit
 
-/// SwiftUI preview toàn màn hình bọc `MTHKView` của HaishinKit 1.9.1, hỗ trợ chạm để lấy nét.
+/// SwiftUI preview toàn màn hình bọc `MTHKView` của HaishinKit 1.9.1, hỗ trợ lật gương xem trước độc lập (Smart Mirror Split) và chạm để lấy nét.
 public struct CameraPreviewView: UIViewRepresentable {
     public let rtmpStream: RTMPStream
+    public let isPreviewMirrored: Bool
     public var onTapFocus: ((CGPoint) -> Void)?
 
     public init(
         rtmpStream: RTMPStream,
+        isPreviewMirrored: Bool = true,
         onTapFocus: ((CGPoint) -> Void)? = nil
     ) {
         self.rtmpStream = rtmpStream
+        self.isPreviewMirrored = isPreviewMirrored
         self.onTapFocus = onTapFocus
     }
 
@@ -24,6 +27,7 @@ public struct CameraPreviewView: UIViewRepresentable {
         let hkView = MTHKView(frame: .zero)
         hkView.videoGravity = .resizeAspectFill
         hkView.backgroundColor = .black
+        hkView.transform = isPreviewMirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
         hkView.attachStream(rtmpStream)
 
         let tapGesture = UITapGestureRecognizer(
@@ -38,6 +42,10 @@ public struct CameraPreviewView: UIViewRepresentable {
         context.coordinator.parent = self
         if uiView.videoGravity != .resizeAspectFill {
             uiView.videoGravity = .resizeAspectFill
+        }
+        let targetTransform = isPreviewMirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
+        if uiView.transform != targetTransform {
+            uiView.transform = targetTransform
         }
     }
 
@@ -61,11 +69,10 @@ public struct CameraPreviewView: UIViewRepresentable {
                 return
             }
             let location = gesture.location(in: view)
-            let normalizedPoint = CGPoint(
-                x: max(0, min(1, location.x / view.bounds.width)),
-                y: max(0, min(1, location.y / view.bounds.height))
-            )
-            parent.onTapFocus?(normalizedPoint)
+            let normalizedX = max(0, min(1, location.x / view.bounds.width))
+            let normalizedY = max(0, min(1, location.y / view.bounds.height))
+            let focusX = parent.isPreviewMirrored ? (1.0 - normalizedX) : normalizedX
+            parent.onTapFocus?(CGPoint(x: focusX, y: normalizedY))
         }
     }
 }

@@ -181,7 +181,7 @@ public struct TencentLicenseSheet: View {
             }
             .padding(.vertical, 4)
         } header: {
-            Text("Bundle ID thực tế của máy")
+            Text("Bundle ID thực tế của ADDP Live")
         }
     }
 

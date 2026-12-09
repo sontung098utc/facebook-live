@@ -236,10 +236,9 @@ public final class LiveStreamManager: ObservableObject {
         attachCamera(position: isFrontCamera ? .front : .back)
     }
 
-    /// Bật / tắt lật gương (mirror).
+    /// Bật / tắt lật gương xem trước cục bộ (luồng phát Facebook Live luôn giữ đúng chiều chữ).
     public func toggleMirror() {
         isMirrored.toggle()
-        applyMirrorSetting()
     }
 
     /// Điều chỉnh bù sáng phần cứng (EV) của cảm biến camera (-1.0 ... +1.5 EV).
@@ -270,10 +269,10 @@ public final class LiveStreamManager: ObservableObject {
             )
         }
 
-        // Chuyển toạ độ portrait sang hệ toạ độ cảm biến camera.
+        // Chuyển toạ độ màn hình portrait sang hệ toạ độ cảm biến camera (tính đến trạng thái lật gương preview).
         let devicePoint = CGPoint(
             x: max(0, min(1, normalized.y)),
-            y: max(0, min(1, isFrontCamera ? normalized.x : (1.0 - normalized.x)))
+            y: max(0, min(1, isMirrored ? normalized.x : (1.0 - normalized.x)))
         )
 
         do {
@@ -353,7 +352,6 @@ public final class LiveStreamManager: ObservableObject {
 
         currentCameraDevice = device
 
-        let mirrored = isMirrored
         let targetBias = exposureBias
         rtmpStream.attachCamera(device) { videoUnit, error in
             if let error {
@@ -362,7 +360,8 @@ public final class LiveStreamManager: ObservableObject {
                 #endif
                 return
             }
-            videoUnit?.isVideoMirrored = mirrored
+            // Smart Mirror Split: luôn giữ luồng capture/phát sóng RTMPS KHÔNG lật gương để chữ trên sản phẩm đúng chiều.
+            videoUnit?.isVideoMirrored = false
             if let attachedDevice = device {
                 Self.configureCaptureDeviceColorAndExposure(
                     for: attachedDevice,
@@ -428,8 +427,9 @@ public final class LiveStreamManager: ObservableObject {
         }
     }
 
+    /// Luôn giữ luồng capture/phát sóng không lật gương (lật gương chỉ áp dụng trên CameraPreviewView).
     private func applyMirrorSetting() {
-        rtmpStream.videoCapture(for: 0)?.isVideoMirrored = isMirrored
+        rtmpStream.videoCapture(for: 0)?.isVideoMirrored = false
     }
 
     // MARK: - RTMP Event Handlers

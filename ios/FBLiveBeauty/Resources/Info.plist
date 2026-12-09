@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>vi</string>
 	<key>CFBundleDisplayName</key>
-	<string>FBLiveBeauty</string>
+	<string>ADDP Live</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -23,9 +23,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>FBLiveBeauty cần quyền truy cập Camera để quay video trực tiếp lên Facebook Live và áp dụng bộ lọc sáng đẹp tự nhiên.</string>
+	<string>ADDP Live cần quyền truy cập Camera để quay video trực tiếp lên Facebook Live và áp dụng bộ lọc sáng đẹp tự nhiên.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>FBLiveBeauty cần quyền truy cập Micro để thu âm giọng nói khi bạn phát trực tiếp lên Facebook Live.</string>
+	<string>ADDP Live cần quyền truy cập Micro để thu âm giọng nói khi bạn phát trực tiếp lên Facebook Live.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -19,6 +19,9 @@ public struct LiveStudioView: View {
     @State private var focusScale: CGFloat = 1.25
     @State private var focusDismissTask: Task<Void, Never>?
 
+    @State private var mirrorHintMessage: String?
+    @State private var mirrorHintTask: Task<Void, Never>?
+
     @State private var liveDotPulse = false
 
     @MainActor
@@ -30,6 +33,7 @@ public struct LiveStudioView: View {
                 // Full-screen live camera preview
                 CameraPreviewView(
                     rtmpStream: streamManager.rtmpStream,
+                    isPreviewMirrored: streamManager.isMirrored,
                     onTapFocus: { point in
                         streamManager.focus(at: point)
                         triggerFocusReticle(at: point, in: geometry.size)
@@ -78,6 +82,21 @@ public struct LiveStudioView: View {
 
                     statusAndThermalBanners
                         .padding(.horizontal, 16)
+
+                    if let mirrorHintMessage {
+                        Text(mirrorHintMessage)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Color.black.opacity(0.72), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                            )
+                            .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                            .padding(.horizontal, 16)
+                    }
 
                     Spacer()
 
@@ -211,11 +230,12 @@ public struct LiveStudioView: View {
             HStack(spacing: 10) {
                 hudIconButton(
                     systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right",
-                    label: "Lật gương",
+                    label: "Lật gương xem trước (Live luôn đúng chiều chữ)",
                     isActive: streamManager.isMirrored
                 ) {
                     triggerImpact(.light)
                     streamManager.toggleMirror()
+                    showMirrorToast(isMirrored: streamManager.isMirrored)
                 }
 
                 hudIconButton(
@@ -647,6 +667,22 @@ public struct LiveStudioView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) {
                 focusOpacity = 0
+            }
+        }
+    }
+
+    private func showMirrorToast(isMirrored: Bool) {
+        mirrorHintTask?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
+            mirrorHintMessage = isMirrored
+                ? "Bật gương xem trước • Live luôn đúng chiều chữ"
+                : "Tắt gương xem trước • Live luôn đúng chiều chữ"
+        }
+        mirrorHintTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                mirrorHintMessage = nil
             }
         }
     }

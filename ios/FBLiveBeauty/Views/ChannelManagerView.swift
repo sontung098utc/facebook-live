@@ -207,8 +207,8 @@ public struct ChannelManagerView: View {
 
                     guideStep(
                         number: "3",
-                        title: "Sao chép & dán vào ứng dụng",
-                        detail: "Nhấn \"Sao chép\" mục Khóa luồng (Stream Key), gửi sang iPhone rồi bấm nút \"Dán từ Clipboard\" khi thêm kênh mới."
+                        title: "Sao chép & dán vào ADDP Live",
+                        detail: "Nhấn \"Sao chép\" mục Khóa luồng (Stream Key), gửi sang iPhone rồi bấm nút \"Dán từ Clipboard\" khi thêm kênh mới trong ADDP Live."
                     )
                 }
                 .padding(.vertical, 8)
