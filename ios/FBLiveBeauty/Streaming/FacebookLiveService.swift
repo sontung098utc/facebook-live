@@ -105,7 +105,7 @@ public enum FacebookLiveError: LocalizedError {
 /// Dịch vụ đăng nhập Facebook trực tiếp (OAuth qua ASWebAuthenticationSession) và tạo/kết thúc phiên Live Video qua Graph API v21.0.
 @MainActor
 public final class FacebookLiveService: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
-    public static let oauthRedirectURI = "https://www.facebook.com/connect/login_success.html"
+    public static let oauthRedirectURI = "https://sontung098utc.github.io/facebook-live/fb-auth"
     public static let defaultAppID = "1605539564622054"
 
     private static let graphAPIVersion = "v21.0"

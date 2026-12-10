@@ -17,7 +17,7 @@
 2. **Bật sản phẩm Facebook Login & thêm OAuth Redirect URI:**
    - Trong bảng điều khiển ứng dụng, thêm sản phẩm **Facebook Login** (hoặc **Facebook Login for Business**).
    - Vào **Facebook Login → Cài đặt (Settings)** → mục **Valid OAuth Redirect URIs**, dán chính xác:
-     `https://www.facebook.com/connect/login_success.html`
+     `https://sontung098utc.github.io/facebook-live/fb-auth`
    - Nhấn **Lưu thay đổi (Save Changes)**.
 3. **Thêm nhân sự livestream vào Vai trò trong ứng dụng (App Roles → Testers):**
    - Vào **Vai trò trong ứng dụng (App Roles) → Vai trò (Roles) → Thêm người (Add People) → Người thử nghiệm (Testers)**.
