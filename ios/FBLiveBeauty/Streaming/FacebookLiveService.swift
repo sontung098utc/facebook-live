@@ -105,8 +105,10 @@ public enum FacebookLiveError: LocalizedError {
 /// Dịch vụ đăng nhập Facebook trực tiếp (OAuth qua ASWebAuthenticationSession) và tạo/kết thúc phiên Live Video qua Graph API v21.0.
 @MainActor
 public final class FacebookLiveService: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
+    public static let oauthRedirectURI = "https://www.facebook.com/connect/login_success.html"
+    public static let defaultAppID = "1605539564622054"
+
     private static let graphAPIVersion = "v21.0"
-    private static let redirectURI = "addplive://fb-auth"
     private static let callbackScheme = "addplive"
     private static let oauthScopes = "public_profile,pages_show_list,pages_read_engagement,pages_manage_posts,publish_video"
 
@@ -122,7 +124,7 @@ public final class FacebookLiveService: NSObject, ObservableObject, ASWebAuthent
         static let resolution = "addplive.fb.resolution.v1"
     }
 
-    @Published public var appID: String = "" {
+    @Published public var appID: String = FacebookLiveService.defaultAppID {
         didSet { userDefaults.set(appID, forKey: StorageKey.appID) }
     }
 
@@ -216,7 +218,57 @@ public final class FacebookLiveService: NSObject, ObservableObject, ASWebAuthent
 
     // MARK: - OAuth & Manual Login
 
-    /// Mở phiên đăng nhập Facebook OAuth chuẩn qua ASWebAuthenticationSession.
+    /// Tạo URL đăng nhập Facebook OAuth sử dụng HTTPS redirect URI chuẩn của Meta.
+    public func buildOAuthURL() -> URL? {
+        let trimmedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAppID.isEmpty else {
+            return nil
+        }
+
+        var components = URLComponents(string: "https://www.facebook.com/\(Self.graphAPIVersion)/dialog/oauth")
+        components?.queryItems = [
+            URLQueryItem(name: "client_id", value: trimmedAppID),
+            URLQueryItem(name: "redirect_uri", value: Self.oauthRedirectURI),
+            URLQueryItem(name: "response_type", value: "token"),
+            URLQueryItem(name: "display", value: "touch"),
+            URLQueryItem(name: "scope", value: Self.oauthScopes)
+        ]
+        return components?.url
+    }
+
+    /// Xử lý URL callback từ Facebook OAuth (WKWebView hoặc ASWebAuthenticationSession).
+    /// Trả về `true` nếu URL thuộc `oauthRedirectURI` và đã được xử lý.
+    public func handleOAuthCallbackURL(_ url: URL) async -> Bool {
+        guard url.absoluteString.hasPrefix(Self.oauthRedirectURI) else {
+            return false
+        }
+
+        let params = Self.parseCallbackParameters(from: url)
+        if let errMsg = params["error_description"] ?? params["error_message"] ?? params["error"] {
+            isLoading = false
+            let lower = errMsg.lowercased()
+            if !lower.contains("cancel") && !lower.contains("denied") {
+                errorMessage = FacebookLiveError.oauthFailed(errMsg).errorDescription
+            } else {
+                errorMessage = "Bạn đã huỷ đăng nhập Facebook."
+            }
+            return true
+        }
+
+        guard let token = params["access_token"], !token.isEmpty else {
+            isLoading = false
+            errorMessage = FacebookLiveError.oauthFailed("Không nhận được access_token từ Facebook.").errorDescription
+            return true
+        }
+
+        errorMessage = nil
+        userAccessToken = token
+        isLoggedIn = true
+        await fetchTargets()
+        return true
+    }
+
+    /// Mở phiên đăng nhập Facebook OAuth qua ASWebAuthenticationSession (nếu dùng luồng session hệ thống).
     public func loginWithFacebook() {
         let trimmedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedAppID.isEmpty else {
@@ -224,15 +276,7 @@ public final class FacebookLiveService: NSObject, ObservableObject, ASWebAuthent
             return
         }
 
-        var components = URLComponents(string: "https://www.facebook.com/\(Self.graphAPIVersion)/dialog/oauth")
-        components?.queryItems = [
-            URLQueryItem(name: "client_id", value: trimmedAppID),
-            URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
-            URLQueryItem(name: "response_type", value: "token"),
-            URLQueryItem(name: "scope", value: Self.oauthScopes)
-        ]
-
-        guard let authURL = components?.url else {
+        guard let authURL = buildOAuthURL() else {
             errorMessage = FacebookLiveError.invalidOAuthURL.errorDescription
             return
         }
@@ -264,22 +308,7 @@ public final class FacebookLiveService: NSObject, ObservableObject, ASWebAuthent
                     return
                 }
 
-                let params = Self.parseCallbackParameters(from: callbackURL)
-                if let errMsg = params["error_description"] ?? params["error_message"] ?? params["error"] {
-                    self.isLoading = false
-                    self.errorMessage = FacebookLiveError.oauthFailed(errMsg).errorDescription
-                    return
-                }
-
-                guard let token = params["access_token"], !token.isEmpty else {
-                    self.isLoading = false
-                    self.errorMessage = FacebookLiveError.oauthFailed("Không nhận được access_token từ Facebook.").errorDescription
-                    return
-                }
-
-                self.userAccessToken = token
-                self.isLoggedIn = true
-                await self.fetchTargets()
+                _ = await self.handleOAuthCallbackURL(callbackURL)
             }
         }
 
@@ -486,7 +515,8 @@ public final class FacebookLiveService: NSObject, ObservableObject, ASWebAuthent
     // MARK: - Persistence
 
     private func loadPersistedState() {
-        appID = userDefaults.string(forKey: StorageKey.appID) ?? ""
+        let savedAppID = userDefaults.string(forKey: StorageKey.appID)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        appID = savedAppID.isEmpty ? Self.defaultAppID : savedAppID
         userAccessToken = userDefaults.string(forKey: StorageKey.userAccessToken) ?? ""
         userName = userDefaults.string(forKey: StorageKey.userName)
         liveTitle = userDefaults.string(forKey: StorageKey.liveTitle) ?? ""

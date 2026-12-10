@@ -1,7 +1,13 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 public struct FacebookLoginView: View {
+    private struct OAuthSheetItem: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
     @ObservedObject private var fbService: FacebookLiveService
 
     @State private var manualToken: String = ""
@@ -9,9 +15,10 @@ public struct FacebookLoginView: View {
     @State private var showAppIDGuide = false
     @State private var copiedRedirectURI = false
     @State private var copyTask: Task<Void, Never>?
+    @State private var oauthSheetItem: OAuthSheetItem?
 
     private let facebookBlue = Color(red: 0.09, green: 0.47, blue: 0.95)
-    private let redirectURI = "addplive://fb-auth"
+    private var redirectURI: String { FacebookLiveService.oauthRedirectURI }
 
     public init(fbService: FacebookLiveService) {
         self.fbService = fbService
@@ -56,6 +63,14 @@ public struct FacebookLoginView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .sheet(item: $oauthSheetItem) { item in
+            FacebookOAuthSheet(url: item.url) { callbackURL in
+                oauthSheetItem = nil
+                Task {
+                    _ = await fbService.handleOAuthCallbackURL(callbackURL)
+                }
+            }
+        }
     }
 
     // MARK: - Logged-In Sections
@@ -244,7 +259,12 @@ public struct FacebookLoginView: View {
 
             Button {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                fbService.loginWithFacebook()
+                fbService.errorMessage = nil
+                if let url = fbService.buildOAuthURL() {
+                    oauthSheetItem = OAuthSheetItem(url: url)
+                } else {
+                    fbService.errorMessage = "Vui lòng nhập Facebook App ID hợp lệ."
+                }
             } label: {
                 HStack(spacing: 8) {
                     if fbService.isLoading {
@@ -341,14 +361,15 @@ public struct FacebookLoginView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         guideStep(
                             number: "2",
-                            title: "Bật OAuth Redirect URI cho ADDP Live",
-                            detail: "Trong mục Facebook Login → Settings, thêm Valid OAuth Redirect URI bên dưới:"
+                            title: "Bật OAuth Redirect URI (HTTPS) cho ADDP Live",
+                            detail: "Trong mục Facebook Login → Settings, thêm Valid OAuth Redirect URI chuẩn HTTPS của Facebook bên dưới:"
                         )
 
-                        HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text(redirectURI)
-                                .font(.caption.monospaced().weight(.semibold))
+                                .font(.caption2.monospaced().weight(.semibold))
                                 .foregroundColor(.white)
+                                .textSelection(.enabled)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
@@ -357,7 +378,7 @@ public struct FacebookLoginView: View {
                                 copyRedirectURI()
                             } label: {
                                 Label(
-                                    copiedRedirectURI ? "Đã chép" : "Sao chép",
+                                    copiedRedirectURI ? "Đã sao chép Redirect URI" : "Sao chép Redirect URI",
                                     systemImage: copiedRedirectURI ? "checkmark" : "doc.on.doc"
                                 )
                                 .font(.caption.weight(.semibold))
@@ -431,6 +452,136 @@ public struct FacebookLoginView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 copiedRedirectURI = false
+            }
+        }
+    }
+}
+
+// MARK: - In-App Facebook OAuth WKWebView Sheet
+
+private struct FacebookOAuthSheet: View {
+    let url: URL
+    let onCallbackURL: (URL) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var isLoading = true
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                FacebookOAuthWebView(
+                    url: url,
+                    isLoading: $isLoading,
+                    onCallbackURL: onCallbackURL
+                )
+                .ignoresSafeArea(edges: .bottom)
+
+                if isLoading {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .scaleEffect(1.1)
+                        Text("Đang tải trang đăng nhập Facebook…")
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            .navigationTitle("Đăng nhập Facebook")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct FacebookOAuthWebView: UIViewRepresentable {
+    let url: URL
+    @Binding var isLoading: Bool
+    let onCallbackURL: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isLoading: $isLoading, onCallbackURL: onCallbackURL)
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
+        webView.allowsBackForwardNavigationGestures = true
+        webView.load(URLRequest(url: url))
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.onCallbackURL = onCallbackURL
+    }
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.stopLoading()
+        uiView.navigationDelegate = nil
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        @Binding var isLoading: Bool
+        var onCallbackURL: (URL) -> Void
+        private var hasHandledCallback = false
+
+        init(isLoading: Binding<Bool>, onCallbackURL: @escaping (URL) -> Void) {
+            _isLoading = isLoading
+            self.onCallbackURL = onCallbackURL
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            if let targetURL = navigationAction.request.url,
+               targetURL.absoluteString.hasPrefix(FacebookLiveService.oauthRedirectURI) {
+                decisionHandler(.cancel)
+                if !hasHandledCallback {
+                    hasHandledCallback = true
+                    let callback = onCallbackURL
+                    Task { @MainActor in
+                        callback(targetURL)
+                    }
+                }
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            Task { @MainActor in
+                self.isLoading = true
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            Task { @MainActor in
+                self.isLoading = false
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            Task { @MainActor in
+                self.isLoading = false
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            Task { @MainActor in
+                self.isLoading = false
             }
         }
     }
